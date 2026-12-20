@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, INFERENCE_API_VERSION
 from pinecone.async_client.inference import AsyncInference
 from pinecone.errors.exceptions import (
     ApiError,
@@ -83,9 +83,8 @@ async def test_async_embed_wraps_bare_string_input_as_text_dict(inference: Async
     result = await inference.embed("multilingual-e5-large", "hello")
 
     assert isinstance(result, EmbeddingsList)
-    import orjson
 
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["inputs"] == [{"text": "hello"}]
 
 
@@ -105,7 +104,7 @@ async def test_async_embed_dict_inputs(inference: AsyncInference) -> None:
     result = await inference.embed("multilingual-e5-large", [{"text": "hello"}])
 
     assert isinstance(result, EmbeddingsList)
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["inputs"] == [{"text": "hello"}]
 
 
@@ -128,7 +127,7 @@ async def test_async_embed_forwards_parameters_to_request_body(inference: AsyncI
         parameters={"input_type": "passage", "truncate": "END"},
     )
 
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["parameters"] == {"input_type": "passage", "truncate": "END"}
 
 
@@ -142,7 +141,7 @@ async def test_async_embed_accepts_embed_model_enum(inference: AsyncInference) -
     result = await inference.embed(EmbedModel.Multilingual_E5_Large, ["hello"])
 
     assert isinstance(result, EmbeddingsList)
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["model"] == "multilingual-e5-large"
 
 
@@ -224,7 +223,7 @@ async def test_async_rerank_wraps_bare_string_documents_as_text_dicts(
         documents=["doc1", "doc2"],
     )
 
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["documents"] == [{"text": "doc1"}, {"text": "doc2"}]
 
 
@@ -243,7 +242,7 @@ async def test_async_rerank_defaults_rank_fields_to_text_when_omitted(
         documents=["doc1"],
     )
 
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["rank_fields"] == ["text"]
 
 
@@ -316,7 +315,7 @@ async def test_async_rerank_accepts_rerank_model_enum(inference: AsyncInference)
     )
 
     assert isinstance(result, RerankResult)
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["model"] == "bge-reranker-v2-m3"
 
 
@@ -338,18 +337,6 @@ async def test_async_list_models(inference: AsyncInference) -> None:
     assert len(result) == 2
     assert result.names() == ["multilingual-e5-large", "bge-reranker-v2-m3"]
     assert route.called
-
-
-@pytest.mark.asyncio
-async def test_async_list_models_invalid_type_raises(inference: AsyncInference) -> None:
-    with pytest.raises(ValidationError, match="must be one of"):
-        await inference.list_models(type="invalid")
-
-
-@pytest.mark.asyncio
-async def test_async_list_models_invalid_vector_type_raises(inference: AsyncInference) -> None:
-    with pytest.raises(ValidationError, match="must be one of"):
-        await inference.list_models(vector_type="invalid")
 
 
 @pytest.mark.asyncio
@@ -467,7 +454,7 @@ async def test_async_get_model_unexpected_kwarg_raises(inference: AsyncInference
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_async_all_operations_send_the_2026_07_version_header(
+async def test_async_all_operations_send_the_2026_10_version_header(
     inference: AsyncInference,
 ) -> None:
     embed = respx.post(f"{BASE_URL}/embed").mock(
@@ -489,12 +476,12 @@ async def test_async_all_operations_send_the_2026_07_version_header(
     await inference.get_model(model="multilingual-e5-large")
 
     for route in (embed, rerank, list_models, get_model):
-        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+        assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_async_model_resource_sends_the_2026_07_version_header(
+async def test_async_model_resource_sends_the_2026_10_version_header(
     inference: AsyncInference,
 ) -> None:
     list_models = respx.get(f"{BASE_URL}/models").mock(
@@ -508,7 +495,7 @@ async def test_async_model_resource_sends_the_2026_07_version_header(
     await inference.model.get("multilingual-e5-large")
 
     for route in (list_models, get_model):
-        assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+        assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -518,7 +505,7 @@ async def test_async_model_resource_sends_the_2026_07_version_header(
 
 @respx.mock
 @pytest.mark.asyncio
-async def test_inference_asyncio_shim_resolves_and_sends_2026_07(
+async def test_inference_asyncio_shim_resolves_and_sends_2026_10(
     config: PineconeConfig,
 ) -> None:
     from pinecone.inference.inference_asyncio import AsyncioInference
@@ -534,7 +521,7 @@ async def test_inference_asyncio_shim_resolves_and_sends_2026_07(
     finally:
         await shimmed.close()
 
-    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+    assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 # ---------------------------------------------------------------------------
@@ -675,10 +662,10 @@ async def test_async_embed_serializes_2026_07_embed_model_ids(
 
     result = await inference.embed(member, ["hello"])
 
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["model"] == wire_value
     assert result.model == wire_value
-    assert route.calls.last.request.headers[API_VERSION_HEADER] == "2026-07"
+    assert route.calls.last.request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
@@ -783,7 +770,7 @@ async def test_async_embed_unknown_parameters_key_surfaces_plain_text_422(
     assert excinfo.value.status_code == 422
     assert excinfo.value.message == plain_text
     assert excinfo.value.error_code is None
-    body = orjson.loads(route.calls[0].request.content)
+    body = json.loads(route.calls[0].request.content)
     assert body["parameters"] == {"not_a_real_param": 1}
 
 
@@ -907,13 +894,13 @@ async def test_async_embed_sends_the_model_id_for_every_embed_model_member(
     result = await inference.embed(member, ["hello"])
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": member.value,
         "inputs": [{"text": "hello"}],
     }
     assert b"EmbedModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-07"
+    assert request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
@@ -929,7 +916,7 @@ async def test_async_rerank_sends_the_model_id_for_every_rerank_model_member(
     result = await inference.rerank(model=member, query="q", documents=["doc"])
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "model": member.value,
         "query": "q",
         "documents": [{"text": "doc"}],
@@ -938,7 +925,7 @@ async def test_async_rerank_sends_the_model_id_for_every_rerank_model_member(
     }
     assert b"RerankModel." not in request.content
     assert result.model == member.value
-    assert request.headers[API_VERSION_HEADER] == "2026-07"
+    assert request.headers[API_VERSION_HEADER] == INFERENCE_API_VERSION
 
 
 @respx.mock
@@ -953,7 +940,7 @@ async def test_async_embed_still_sends_a_plain_model_string_unchanged(
 
     await inference.embed("future-embed-model-v9", ["hello"])
 
-    assert orjson.loads(route.calls.last.request.content)["model"] == "future-embed-model-v9"
+    assert json.loads(route.calls.last.request.content)["model"] == "future-embed-model-v9"
 
 
 @respx.mock
@@ -967,7 +954,7 @@ async def test_async_rerank_still_sends_a_plain_model_string_unchanged(
 
     await inference.rerank(model="future-rerank-model-v9", query="q", documents=["doc"])
 
-    assert orjson.loads(route.calls.last.request.content)["model"] == "future-rerank-model-v9"
+    assert json.loads(route.calls.last.request.content)["model"] == "future-rerank-model-v9"
 
 
 @respx.mock
@@ -985,7 +972,7 @@ async def test_async_mangled_model_id_this_release_stopped_sending_still_404s(
     with pytest.raises(NotFoundError) as excinfo:
         await inference.embed(old_wire_value, ["hello"])
 
-    assert orjson.loads(route.calls.last.request.content)["model"] == old_wire_value
+    assert json.loads(route.calls.last.request.content)["model"] == old_wire_value
     assert excinfo.value.message == message
 
 

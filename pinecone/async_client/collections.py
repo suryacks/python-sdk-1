@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import logging
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -10,6 +11,7 @@ from pinecone._internal.adapters.collections_adapter import CollectionsAdapter
 from pinecone._internal.validation import require_non_empty, require_valid_resource_name
 from pinecone.models.collections.list import CollectionList
 from pinecone.models.collections.model import CollectionModel
+from pinecone.models.incompatible import IncompatibleCollection
 
 if TYPE_CHECKING:
     from pinecone._internal.http_client import AsyncHTTPClient
@@ -29,9 +31,9 @@ class AsyncCollections:
     :class:`~pinecone.async_client.backups.AsyncBackups` is the one for serverless and
     BYOC indexes. The difference that decides which you want is restore: a backup can
     be restored into a new index with
-    :meth:`~pinecone.async_client.pinecone.AsyncPinecone.create_index_from_backup`,
-    and this SDK cannot restore a collection: only API versions before ``2026-07``
-    create an index from one.
+    :meth:`~pinecone.async_client.pinecone.AsyncPinecone.create_index_from_backup`.
+    This SDK cannot restore a collection: only a 9.x release (``pinecone<10``)
+    creates an index from one.
 
     Examples:
 
@@ -106,8 +108,8 @@ class AsyncCollections:
                     col = await pc.collections.describe(col.name)
 
         .. note::
-           This SDK cannot create an index from a collection; only API versions
-           before ``2026-07`` can.
+           This SDK cannot create an index from a collection; only a 9.x release
+           (``pinecone<10``) can.
            :meth:`AsyncIndexes.create() <pinecone.async_client.indexes.AsyncIndexes.create>` rejects
            ``source_collection`` with a :exc:`PineconeTypeError` in both spellings: as
            a top-level keyword argument, and nested in a
@@ -134,6 +136,11 @@ class AsyncCollections:
 
     async def list(self) -> CollectionList:
         """List every collection in the project.
+
+        Collections this API version can't describe are left out and listed in
+        the returned list's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
 
         There's no filtering, sorting, or pagination; all collections come
         back at once.
@@ -162,6 +169,35 @@ class AsyncCollections:
         result = self._adapter.to_collection_list(response.content)
         logger.debug("Listed %d collections", len(result))
         return result
+
+    async def list_incompatible(self) -> builtins.list[IncompatibleCollection]:
+        """List the collections this API version can't describe.
+
+        :meth:`list` leaves such a collection out, because it uses features a
+        newer API version added, and collects it on its result's
+        ``incompatible`` attribute with a one-time warning. This method fetches
+        only these, and does not warn, since the caller is asking for them.
+
+        Such a collection still exists and counts toward project limits.
+        Describing it raises :exc:`~pinecone.errors.FailedPreconditionError`;
+        deleting it still works.
+
+        Returns:
+            list[:class:`~pinecone.models.incompatible.IncompatibleCollection`]:
+            Each entry names the collection and the earliest generally
+            available and early-access API versions that can describe it, when
+            there are any. Empty when every collection can be described.
+
+        Examples:
+            .. code-block:: python
+
+                async with AsyncPinecone(api_key="your-api-key") as pc:
+                    for entry in await pc.collections.list_incompatible():
+                        print(entry.name, entry.minimum_api_version)
+        """
+        logger.info("Listing incompatible collections")
+        response = await self._http.get("/collections")
+        return self._adapter.to_incompatible_collection_list(response.content)
 
     async def describe(self, name: str) -> CollectionModel:
         """Get details about a collection.

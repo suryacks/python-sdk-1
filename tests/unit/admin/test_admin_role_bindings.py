@@ -29,12 +29,12 @@ cursor walk is exercised against mocks only.
 from __future__ import annotations
 
 import itertools
+import json
 from collections.abc import Iterator
 from enum import Enum
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given, settings
@@ -59,6 +59,7 @@ from pinecone.models.admin.role_binding import (
     RoleName,
 )
 from pinecone.models.pagination import Paginator
+from tests.unit.json_reference import reference_dumps
 
 BASE_URL = "https://api.test.pinecone.io"
 
@@ -302,47 +303,6 @@ def test_list_resource_id_without_resource_type_raises_before_network(
 
 
 @respx.mock
-def test_list_rejects_unknown_principal_type(role_bindings: RoleBindings) -> None:
-    route = respx.get(f"{BASE_URL}/admin/role-bindings").mock(
-        return_value=httpx.Response(200, json=_page([]))
-    )
-
-    with pytest.raises(ValidationError) as exc:
-        role_bindings.list(principal_type="robot")
-
-    message = str(exc.value)
-    assert "principal_type" in message
-    assert "'robot'" in message
-    assert "'api_key'" in message
-    assert route.call_count == 0
-
-
-@respx.mock
-def test_list_rejects_unknown_resource_type(role_bindings: RoleBindings) -> None:
-    with pytest.raises(ValidationError) as exc:
-        role_bindings.list(resource_type="index")
-
-    assert "resource_type" in str(exc.value)
-    assert "'index'" in str(exc.value)
-
-
-@respx.mock
-def test_list_rejects_unknown_role(role_bindings: RoleBindings) -> None:
-    route = respx.get(f"{BASE_URL}/admin/role-bindings").mock(
-        return_value=httpx.Response(200, json=_page([]))
-    )
-
-    with pytest.raises(ValidationError) as exc:
-        role_bindings.list(role="Sysadmin")
-
-    message = str(exc.value)
-    assert "role" in message
-    assert "'Sysadmin'" in message
-    assert "'DataPlaneEditor'" in message
-    assert route.call_count == 0
-
-
-@respx.mock
 def test_list_sends_limit(role_bindings: RoleBindings) -> None:
     route = respx.get(f"{BASE_URL}/admin/role-bindings").mock(
         return_value=httpx.Response(200, json=_page([]))
@@ -518,7 +478,7 @@ def test_create_role_binding(role_bindings: RoleBindings) -> None:
 
     assert isinstance(result, RoleBindingModel)
     assert result.id == BINDING_ID
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "principal_type": "service_account",
         "principal_id": PRINCIPAL_ID,
         "resource_type": "project",
@@ -542,7 +502,7 @@ def test_create_omits_resource_id_for_organization_scope(role_bindings: RoleBind
         role="OrgMember",
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert "resource_id" not in body
     assert body["resource_type"] == "organization"
 
@@ -571,7 +531,7 @@ def test_create_forwards_explicit_resource_id_for_organization_scope(
         role="OrgMember",
     )
 
-    assert orjson.loads(route.calls.last.request.content)["resource_id"] == ORG_ID
+    assert json.loads(route.calls.last.request.content)["resource_id"] == ORG_ID
 
 
 @respx.mock
@@ -588,7 +548,7 @@ def test_create_accepts_enum_members(role_bindings: RoleBindings) -> None:
         role=RoleName.DATA_PLANE_EDITOR,
     )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "principal_type": "service_account",
         "principal_id": PRINCIPAL_ID,
         "resource_type": "project",
@@ -651,7 +611,7 @@ def test_create_body_bytes_are_identical_for_member_and_string(
     )
 
     assert route.calls[0].request.content == route.calls[1].request.content
-    assert orjson.loads(route.calls[0].request.content)["principal_type"] == member.value
+    assert json.loads(route.calls[0].request.content)["principal_type"] == member.value
     assert b"PrincipalType" not in route.calls[0].request.content
 
 
@@ -666,77 +626,7 @@ def test_enum_members_would_be_mangled_without_the_encoder_and_the_boundary() ->
     for _, member in _FILTER_ENUM_MEMBERS:
         assert str(member) != member.value
         assert str(httpx.QueryParams({"k": member})) == f"k={type(member).__name__}.{member.name}"
-        assert orjson.loads(orjson.dumps({"k": member}))["k"] == member.value
-
-
-@respx.mock
-def test_create_rejects_unknown_principal_type_before_network(
-    role_bindings: RoleBindings,
-) -> None:
-    route = respx.post(f"{BASE_URL}/admin/role-bindings").mock(
-        return_value=httpx.Response(200, json=_binding())
-    )
-
-    with pytest.raises(ValidationError) as exc:
-        role_bindings.create(
-            principal_type="robot",
-            principal_id=PRINCIPAL_ID,
-            resource_type="organization",
-            role="OrgMember",
-        )
-
-    message = str(exc.value)
-    assert "principal_type" in message
-    assert "'robot'" in message
-    for allowed in ("'user'", "'service_account'", "'api_key'", "'invite'"):
-        assert allowed in message
-    assert route.call_count == 0
-
-
-@respx.mock
-def test_create_rejects_unknown_resource_type_before_network(role_bindings: RoleBindings) -> None:
-    route = respx.post(f"{BASE_URL}/admin/role-bindings").mock(
-        return_value=httpx.Response(200, json=_binding())
-    )
-
-    with pytest.raises(ValidationError) as exc:
-        role_bindings.create(
-            principal_type="user",
-            principal_id=PRINCIPAL_ID,
-            resource_type="index",
-            role="OrgMember",
-        )
-
-    message = str(exc.value)
-    assert "resource_type" in message
-    assert "'index'" in message
-    assert "'organization'" in message
-    assert "'project'" in message
-    assert route.call_count == 0
-
-
-@respx.mock
-def test_create_rejects_unknown_role_naming_every_allowed_value(
-    role_bindings: RoleBindings,
-) -> None:
-    route = respx.post(f"{BASE_URL}/admin/role-bindings").mock(
-        return_value=httpx.Response(200, json=_binding())
-    )
-
-    with pytest.raises(ValidationError) as exc:
-        role_bindings.create(
-            principal_type="user",
-            principal_id=PRINCIPAL_ID,
-            resource_type="organization",
-            role="Sysadmin",
-        )
-
-    message = str(exc.value)
-    assert "role" in message
-    assert "'Sysadmin'" in message
-    for allowed in [r.value for r in RoleName]:
-        assert repr(allowed) in message
-    assert route.call_count == 0
+        assert json.loads(reference_dumps({"k": member}))["k"] == member.value
 
 
 @respx.mock
@@ -812,7 +702,7 @@ def test_create_does_not_enforce_role_scope_compatibility_locally(
         )
 
     assert "cannot be bound for resource_type=project" in str(exc.value)
-    assert orjson.loads(route.calls.last.request.content)["role"] == "OrgOwner"
+    assert json.loads(route.calls.last.request.content)["role"] == "OrgOwner"
 
 
 @respx.mock
@@ -1241,7 +1131,7 @@ def test_create_body_carries_every_known_combination_unmodified(
             resource_id=resource_id,
             role=role,
         )
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
 
     expected = {
         "principal_type": principal_type,

@@ -185,20 +185,22 @@ class ServiceAccounts:
             ``.client_secret``.
 
         Raises:
-            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *name* is not a ``str``.
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *name* is not a ``str``,
+                or if a *role_bindings* entry's ``resource_type`` or ``role`` is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
                 If *name* is empty, or if any *role_bindings* entry is missing
-                ``resource_type``/``role``, carries an unrecognized key, or names
-                a value this SDK release does not know. The message names the
-                index of the offending entry. Raised before any network call.
+                ``resource_type``/``role`` or carries an unrecognized key. The
+                message names the index of the offending entry. Raised before any
+                network call. A ``resource_type`` or ``role`` this SDK does not
+                list is sent as given.
             :exc:`~pinecone.errors.exceptions.ForbiddenError`:
-                If the caller lacks permission to create service accounts or to
-                create one of the requested *role_bindings*, would be granting a
-                permission it does not itself hold, or the organization's plan
-                does not include service accounts or one of the requested roles.
-                The server's message says which.
+                If the caller lacks permission to create service accounts or one
+                of the requested *role_bindings*, or would be granting a permission
+                it does not itself hold. Also raised if the organization's plan does
+                not include service accounts or one of the requested roles. The
+                server's message says which.
             :exc:`~pinecone.errors.exceptions.ApiError`:
-                With status 400 if a *role_bindings* entry names a role that
+                With ``status_code`` 400 if a *role_bindings* entry names a role that
                 cannot be bound at its scope to a service account.
 
         Examples:
@@ -415,10 +417,10 @@ class ServiceAccounts:
         """Issue a new OAuth client secret for a service account, revoking the old one.
 
         The new ``client_secret`` is shown **exactly once**, in this response: it
-        is not stored by the SDK and no later request can retrieve it, so a
-        rotation whose result is dropped can only be recovered by rotating
-        again. The account's ``id`` and OAuth ``client_id`` are unchanged, so
-        callers replace one value rather than reconfiguring the client identity.
+        is not stored by the SDK and no later request can retrieve it. A rotation
+        whose result is dropped can only be recovered by rotating again. The account's
+        ``id`` and OAuth ``client_id`` are unchanged, so callers replace one value
+        rather than reconfiguring the client identity.
 
         Args:
             service_account_id (str): The UUID of the service account whose

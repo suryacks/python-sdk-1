@@ -1,4 +1,4 @@
-# Pinecone SDK Docs
+# Pinecone SDK docs
 
 Sphinx sources for the published SDK reference. This file is in `conf.py`'s
 `exclude_patterns`, so it never renders — it's notes for whoever builds the docs.
@@ -58,28 +58,61 @@ one for real won't run under doctest.
 Each same-repo PR gets a rendered copy of its docs. After CI's "Sphinx docs
 build" job passes, `.github/workflows/docs-preview.yml` deploys the HTML to the
 `gh-pages` branch under `pr-preview/pr-<N>/` and posts the URL as a sticky PR
-comment. Closing the PR removes the folder. The Pages site is private, so only
-people with read access to the repo can open it. Fork and Dependabot PRs get no
-preview.
+comment. Closing the PR removes the folder.
+
+The Pages site is private, so only people with read access to the repo can open
+it. Fork and Dependabot PRs get no preview.
 
 If the deploy fails, download the `docs-html` artifact from the CI run's
 summary page instead (kept 7 days).
 
 ## Cross-reference checking
 
-`nitpicky` is off in `conf.py` for now, so an unresolved cross-reference does
-not fail the `-W` build yet. Check them with:
+`nitpicky` is off in `conf.py`, so an unresolved cross-reference does not fail the
+`-W` build. Check them with:
 
 ```bash
 uv run --no-sync sphinx-build -E -n -b html . _build/nit -q
 ```
 
-`conf.py` resolves most targets for you. `msgspec`, `pandas` and the Python
-stdlib link through intersphinx. A bare name such as `NotFoundError` or a
-`pinecone.X` alias links to the one documented object it names. A name two
-documented objects share stays unresolved: qualify it, for example
-`` :class:`~pinecone.models.enums.EmbedModel` ``. Private and internal targets
-(any `_`-prefixed segment, the HTTP clients, type variables) are ignored. A
-public name never goes in `nitpick_ignore`; give it a reference entry instead.
+`conf.py` resolves most targets for you:
+
+- `msgspec`, `pandas` and the Python stdlib link through intersphinx.
+- A bare name such as `NotFoundError` or a `pinecone.X` alias links to the one
+  documented object it names.
+- A name two documented objects share stays unresolved. Qualify it, for example
+  `` :class:`~pinecone.models.enums.EmbedModel` ``.
+- Private and internal targets (any `_`-prefixed segment, the HTTP clients, type
+  variables) are ignored.
+
+A public name never goes in `nitpick_ignore`; give it a reference entry instead.
 Once the remaining docstring warnings are fixed, set `nitpicky = True` so CI
 enforces this.
+
+## Prose lint (Vale)
+
+CI runs [Vale](https://vale.sh) over these docs, the top-level `README.md` and
+the public docstrings in `pinecone/`. Most rules are the shared `SDKProse` and
+`SDKDocs` styles from
+[pinecone-io/sdk-styleguide](https://github.com/pinecone-io/sdk-styleguide),
+pinned by commit in `.vale.ini`; each style's README there says why each rule
+exists.
+
+Rules only this repo needs are in `.vale/styles/PythonSDK/README.md`. Only
+error-level alerts fail the build; warnings show in the log.
+
+Install Vale once (`brew install vale`, or a release binary from
+https://github.com/vale-cli/vale/releases), then from the repo root:
+
+```bash
+vale sync                                     # download the pinned shared styles
+vale --minAlertLevel=warning README.md docs   # errors and warnings
+vale --minAlertLevel=suggestion docs          # everything
+python scripts/lint_docstrings.py             # public docstrings in pinecone/
+```
+
+`lint_docstrings.py` copies each public docstring into a temporary `.rst` file,
+runs Vale on it and reports alerts at the docstring's `file:line`. To exempt one
+docstring from a rule, put `# docs-lint: allow ServerLimits` on or directly above
+its `def` or `class` line. In Markdown, wrap the passage in
+`<!-- vale SDKDocs.ServerLimits = NO -->` and `<!-- vale SDKDocs.ServerLimits = YES -->`.

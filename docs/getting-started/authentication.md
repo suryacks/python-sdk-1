@@ -4,8 +4,10 @@ The SDK has two clients and they authenticate differently.
 {class}`~pinecone.Pinecone` (indexes, vectors, documents, inference) uses a
 project-scoped **API key**. {class}`~pinecone.admin.Admin` (organizations, projects,
 API keys, users, role bindings) uses **OAuth2 client credentials** belonging to a
-service account. An API key will not authenticate `Admin`, and client credentials
-will not authenticate `Pinecone`.
+service account.
+
+An API key will not authenticate `Admin`, and client credentials will not
+authenticate `Pinecone`.
 
 ## Getting an API key
 
@@ -57,7 +59,7 @@ A key that is present but wrong cannot be detected at construction time. That
 surfaces on the first call as {exc}`~pinecone.errors.exceptions.UnauthorizedError`;
 see [Error handling](../guides/error-handling.md).
 
-## The Admin client
+## The `Admin` client
 
 {class}`~pinecone.admin.Admin` takes a service account's `client_id` and
 `client_secret`, falling back to `PINECONE_CLIENT_ID` and `PINECONE_CLIENT_SECRET`.
@@ -78,7 +80,8 @@ Constructing it exchanges the credentials for an access token immediately, so ba
 credentials fail here rather than on the first call. A missing `client_id` or
 `client_secret` raises `PineconeValueError`, the same as a missing API key; a
 credential pair the token endpoint rejects raises
-{exc}`~pinecone.errors.exceptions.ApiError`.
+{exc}`~pinecone.errors.exceptions.UnauthorizedError` (another failed exchange
+raises the {exc}`~pinecone.errors.exceptions.ApiError` subclass for its status).
 
 Admin credentials are the way to mint the API keys `Pinecone` then uses:
 

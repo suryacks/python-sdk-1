@@ -23,15 +23,15 @@ Follows the pattern of ``tests/unit/test_async_namespace_parity.py``, which #119
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, DATA_PLANE_API_VERSION
 from pinecone.async_client.async_index import AsyncIndex
 from pinecone.errors.exceptions import ValidationError
 from pinecone.index import Index
@@ -150,7 +150,7 @@ def _snapshot(request: httpx.Request) -> dict[str, Any]:
         "method": request.method,
         "raw_path": request.url.raw_path.decode(),
         "query": dict(request.url.params),
-        "body": orjson.loads(request.content) if request.content else None,
+        "body": json.loads(request.content) if request.content else None,
         "api_version": request.headers[API_VERSION_HEADER],
     }
 
@@ -187,7 +187,7 @@ async def test_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
 
 
 @respx.mock
@@ -201,7 +201,7 @@ async def test_list_generator_snapshot_parity(sync_index: Index, async_index: As
     async_snapshot = _snapshot(respx.calls.last.request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
 
 
 @pytest.mark.parametrize("method_name", _METHODS)

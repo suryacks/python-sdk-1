@@ -17,6 +17,7 @@ from pinecone.errors.exceptions import (
     RateLimitError,
     ServiceError,
 )
+from tests.unit.json_reference import reference_dumps
 
 
 def _make_response(
@@ -28,9 +29,7 @@ def _make_response(
 ) -> httpx.Response:
     content = body
     if content is None and json is not None:
-        import orjson
-
-        content = orjson.dumps(json)
+        content = reference_dumps(json)
         base_headers = {"content-type": "application/json"}
     else:
         base_headers = {}
@@ -77,6 +76,45 @@ class TestMessageExtraction:
         msg, error_code = _extract_message_and_error_code(body, response)
         assert msg == "Something went wrong"
         assert error_code is None
+
+    @pytest.mark.parametrize(
+        ("code", "expected"),
+        [
+            (3, "INVALID_ARGUMENT"),
+            (5, "NOT_FOUND"),
+            (16, "UNAUTHENTICATED"),
+            ("ABORTED", "ABORTED"),
+        ],
+    )
+    def test_rpc_status_body_names_its_code(self, code: object, expected: str) -> None:
+        body = {"code": code, "message": "Invalid URI: bad", "details": []}
+        response = _make_response(400, json=body)
+        msg, error_code = _extract_message_and_error_code(body, response)
+        assert msg == "Invalid URI: bad"
+        assert error_code == expected
+
+    @pytest.mark.parametrize("code", [17, -1, 3.0, 1.5])
+    def test_rpc_status_body_with_unnamed_number_reads_unknown(self, code: object) -> None:
+        body = {"code": code, "message": "Invalid URI: bad"}
+        response = _make_response(400, json=body)
+        assert _extract_message_and_error_code(body, response) == ("Invalid URI: bad", "UNKNOWN")
+
+    @pytest.mark.parametrize("code", [True, None])
+    def test_rpc_status_body_with_non_numeric_code_has_no_error_code(self, code: object) -> None:
+        body = {"code": code, "message": "Invalid URI: bad"}
+        response = _make_response(400, json=body)
+        assert _extract_message_and_error_code(body, response) == ("Invalid URI: bad", None)
+
+    @pytest.mark.parametrize(
+        "body",
+        [{"code": 3, "message": "", "details": []}, {"code": 3, "details": []}],
+        ids=["empty-message", "no-message"],
+    )
+    def test_rpc_status_body_without_a_message_keeps_its_code(self, body: object) -> None:
+        response = _make_response(400, json=body)
+        msg, error_code = _extract_message_and_error_code(body, response)
+        assert msg == response.text
+        assert error_code == "INVALID_ARGUMENT"
 
     def test_priority_canonical_beats_top_level(self) -> None:
         body = {"error": {"code": "X", "message": "from error"}, "message": "from top"}

@@ -2,7 +2,9 @@
 
 10.1 removes nothing and deprecates nothing. Most changes move an error
 earlier: calls that 10.0.0 sent to the server as given, or quietly reshaped,
-now raise before a request goes out. One change breaks working code without
+now raise before a request goes out.
+
+One change breaks working code without
 raising: a loop that polls `documents.fetch` to wait for a write never exits.
 If you wait for writes to become visible, start with
 [Waiting for a write to become visible](#v10-1-read-your-writes).
@@ -98,13 +100,18 @@ A dict `score_by` clause with a key its type does not define now raises
 such as `boost` silently did nothing:
 
 ```python
+# 10.x behaviour
 index.documents.search(
     namespace="movies-en",
     top_k=5,
     score_by=[{"type": "text", "fields": ["title"], "query": "arrival", "boost": 2}],
 )
-# PineconeValueError: Object contains unknown field `boost`
+# PineconeValueError: 'score_by[0]' (type 'text'): Object contains unknown field `boost`.
+# Clauses of type 'text' accept the keys: type, query, fields.
 ```
+
+`11.1.0` sends a dict clause as written instead; see
+{ref}`the 11.1 upgrade page <v11-1-dict-score-by>`.
 
 A bare `str` where a list of names belongs now raises `PineconeTypeError`.
 10.0.0 split `ids`, `include_fields` and `remove_fields` into one entry per
@@ -257,15 +264,17 @@ raise `PineconeTypeError` instead of a plain `TypeError`. It is a subclass of
 ## Bulk document upserts
 
 When the server rejects a `documents.batch_upsert` batch as too large
-(HTTP 413), 10.1.0 halves the batch and resends each half, down to single
-documents. 10.0.0 recorded the whole batch as failed. Code that retried
-`result.failed_items` with a smaller `batch_size` can drop that step: a 413
+(`PayloadTooLargeError`), 10.1.0 halves the batch and resends each half, down to single
+documents. 10.0.0 recorded the whole batch as failed.
+
+Code that retried
+`result.failed_items` with a smaller `batch_size` can drop that step: a `PayloadTooLargeError`
 left in `failed_items` is a single document too large to send. One batch can
 now land in part, so several `result.errors` rows can share a
 `batch_index`.
 
-A 413 from any call now raises `PayloadTooLargeError` rather than a plain
-`ApiError`. It is a subclass of `ApiError`, so `except ApiError` still
+Any call the server rejects as too large now raises `PayloadTooLargeError`
+rather than a plain `ApiError`. It is a subclass of `ApiError`, so `except ApiError` still
 catches it.
 
 The 10.0.0 `batch_upsert` example passed `batch_size=100`. On an index with

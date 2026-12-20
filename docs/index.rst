@@ -3,8 +3,10 @@ Pinecone Python SDK
 
 The Pinecone Python SDK manages indexes with :class:`~pinecone.Pinecone` and
 reads and writes data with the :class:`~pinecone.Index` that ``pc.index("name")``
-returns. New here? Start with the quickstart. Looking up a method? Go to the
-reference section.
+returns.
+
+New here? Start with the quickstart, or go to the reference section to look up
+a method.
 
 .. toctree::
    :maxdepth: 1
@@ -76,6 +78,10 @@ reference section.
    :maxdepth: 1
    :caption: Migration and FAQ
 
+   migration/v11-1-upgrade
+   migration/v11-migration
+   migration/v11-error-fields
+   migration/incompatible-resources
    migration/v10-1-upgrade
    migration/v10-migration
    migration/v10-grpc-partial-failures
@@ -95,3 +101,4 @@ reference section.
    reference/schema-builder
    reference/models
    reference/exceptions
+   reference/api-versions

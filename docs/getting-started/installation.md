@@ -38,7 +38,7 @@ Wheels are published for Linux (glibc and musl, x86-64 and arm64), macOS (Intel 
 Apple silicon), and Windows x86-64. Installing from the source distribution instead
 builds the gRPC extension from Rust and needs a Rust toolchain.
 
-## pandas is not installed for you
+## Install pandas yourself
 
 One method, {meth}`~pinecone.index.Index.upsert_from_dataframe`, takes a
 `pandas.DataFrame`. pandas is not a dependency of the SDK and not offered as an
@@ -49,8 +49,9 @@ if you use it:
 pip install pandas
 ```
 
-Calling the method without pandas installed raises `RuntimeError`. Every other
-bulk-upsert path, including {meth}`~pinecone.index.Index.upsert` in a loop and
+Calling the method without pandas installed raises `PineconeRuntimeError`, a
+`RuntimeError` subclass. Every other bulk-upsert path, including
+{meth}`~pinecone.index.Index.upsert` in a loop and
 {meth}`~pinecone.index.Index.start_import`, works without it. See
 [Upsert from a DataFrame](../how-to/vectors/upsert-from-dataframe.md).
 

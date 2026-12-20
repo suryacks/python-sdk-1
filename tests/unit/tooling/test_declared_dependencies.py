@@ -35,6 +35,8 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from tests.unit.tooling._import_scan import catches_import_error, is_type_checking_guard
+
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 PACKAGE_DIR = REPO_ROOT / "pinecone"
@@ -70,29 +72,6 @@ def declared_runtime_dependencies() -> frozenset[str]:
     return frozenset(names)
 
 
-def _is_type_checking_guard(test: ast.expr) -> bool:
-    if isinstance(test, ast.Name):
-        return test.id == "TYPE_CHECKING"
-    if isinstance(test, ast.Attribute):
-        return test.attr == "TYPE_CHECKING"
-    return False
-
-
-def _catches_import_error(handlers: list[ast.ExceptHandler]) -> bool:
-    caught = {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"}
-    for handler in handlers:
-        node = handler.type
-        if node is None:
-            return True
-        candidates: list[ast.expr] = list(node.elts) if isinstance(node, ast.Tuple) else [node]
-        for candidate in candidates:
-            if isinstance(candidate, ast.Name) and candidate.id in caught:
-                return True
-            if isinstance(candidate, ast.Attribute) and candidate.attr in caught:
-                return True
-    return False
-
-
 def eager_import_roots(body: list[ast.stmt]) -> set[str]:
     """Top-level module names imported unconditionally when *body*'s module loads.
 
@@ -111,11 +90,11 @@ def eager_import_roots(body: list[ast.stmt]) -> set[str]:
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             continue
         elif isinstance(node, ast.If):
-            if not _is_type_checking_guard(node.test):
+            if not is_type_checking_guard(node.test):
                 roots |= eager_import_roots(node.body)
             roots |= eager_import_roots(node.orelse)
         elif isinstance(node, ast.Try):
-            if not _catches_import_error(node.handlers):
+            if not catches_import_error(node.handlers):
                 roots |= eager_import_roots(node.body)
             roots |= eager_import_roots(node.orelse)
             roots |= eager_import_roots(node.finalbody)
@@ -159,7 +138,7 @@ def module_to_distributions() -> dict[str, set[str]]:
 
     ``importlib.metadata.packages_distributions()`` alone is not enough: on
     Python 3.10 it consults only ``top_level.txt``, which modern wheels
-    (``httpx``, ``orjson``, ``typing_extensions``) do not ship, so it returns
+    (``httpx``, ``typing_extensions``) do not ship, so it returns
     nothing for them and a declared dependency reads as undeclared. Inferring
     from the file list — what 3.12+ does internally — resolves them on every
     supported version. Both sources are unioned rather than one chosen, since
@@ -186,7 +165,7 @@ def test_scanner_sees_the_real_imports() -> None:
     we know are there.
     """
     by_root = _scan_package()
-    assert {"httpx", "msgspec", "orjson"} <= set(by_root)
+    assert {"httpx", "msgspec", "anyio"} <= set(by_root)
     assert len(list(PACKAGE_DIR.rglob("*.py"))) > 100
 
 
@@ -234,7 +213,7 @@ def test_distribution_lookup_resolves_the_declared_dependencies() -> None:
     """
     mapping = module_to_distributions()
     declared = declared_runtime_dependencies()
-    for module in ("httpx", "msgspec", "orjson", "anyio"):
+    for module in ("httpx", "msgspec", "anyio"):
         assert mapping.get(module), module
         assert mapping[module] & declared, (module, mapping[module], declared)
 

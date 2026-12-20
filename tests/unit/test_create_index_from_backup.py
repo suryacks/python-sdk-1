@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable
 from pathlib import Path
@@ -9,7 +10,6 @@ from typing import Any
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -78,9 +78,8 @@ def test_create_index_from_backup_with_tags_and_protection(pc: Pinecone) -> None
     )
 
     request = route.calls[0].request
-    import orjson
 
-    body = orjson.loads(request.content)
+    body = json.loads(request.content)
     assert body["name"] == "my-restored"
     assert body["deletion_protection"] == "enabled"
     assert body["tags"] == {"env": "prod"}
@@ -165,6 +164,16 @@ DEDICATED_READ_CAPACITY: dict[str, Any] = {
     "mode": "Dedicated",
     "dedicated": {
         "node_type": "t1",
+        "shards": 2,
+        "scaling": "Manual",
+        "manual": {"replicas": 2},
+    },
+}
+
+LEGACY_DEDICATED_READ_CAPACITY: dict[str, Any] = {
+    "mode": "Dedicated",
+    "dedicated": {
+        "node_type": "t1",
         "scaling": "Manual",
         "manual": {"shards": 2, "replicas": 2},
     },
@@ -175,7 +184,7 @@ DEDICATED_READ_CAPACITY: dict[str, Any] = {
 def test_create_index_from_backup_emits_the_spec_dedicated_example(pc: Pinecone) -> None:
     """The body matches the OAS 'dedicated' example for create_index_from_backup_operation.
 
-    Spec: apis/_build/2026-07/db_control_2026-07.oas.yaml:1955-1968 @ 5f808858.
+    Spec: the 2026-10 db_control OAS ``dedicated`` example.
     """
     route = respx.post(f"{BASE_URL}/backups/bk-drn/create-index").mock(
         return_value=httpx.Response(202, json={"restore_job_id": "rj-drn", "index_id": "idx-drn"}),
@@ -188,10 +197,33 @@ def test_create_index_from_backup_emits_the_spec_dedicated_example(pc: Pinecone)
         timeout=-1,
     )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored-drn-index",
         "read_capacity": DEDICATED_READ_CAPACITY,
     }
+
+
+@respx.mock
+def test_create_index_from_backup_sends_legacy_manual_shards_as_dedicated_shards(
+    pc: Pinecone,
+) -> None:
+    route = respx.post(f"{BASE_URL}/backups/bk-drn/create-index").mock(
+        return_value=httpx.Response(202, json={"restore_job_id": "rj-drn", "index_id": "idx-drn"}),
+    )
+
+    with pytest.warns(DeprecationWarning, match="dedicated'\\]\\['shards'\\]"):
+        pc.create_index_from_backup(
+            name="restored-drn-index",
+            backup_id="bk-drn",
+            read_capacity=LEGACY_DEDICATED_READ_CAPACITY,
+            timeout=-1,
+        )
+
+    assert json.loads(route.calls.last.request.content) == {
+        "name": "restored-drn-index",
+        "read_capacity": DEDICATED_READ_CAPACITY,
+    }
+    assert LEGACY_DEDICATED_READ_CAPACITY["dedicated"]["manual"] == {"shards": 2, "replicas": 2}
 
 
 @respx.mock
@@ -202,7 +234,7 @@ def test_create_index_from_backup_omits_read_capacity_when_not_passed(pc: Pineco
 
     pc.create_index_from_backup(name="restored-index", backup_id="bk-ondemand", timeout=-1)
 
-    assert orjson.loads(route.calls.last.request.content) == {"name": "restored-index"}
+    assert json.loads(route.calls.last.request.content) == {"name": "restored-index"}
 
 
 @respx.mock
@@ -213,7 +245,7 @@ def test_create_index_from_backup_body_carries_no_null_keys(pc: Pinecone) -> Non
 
     pc.create_index_from_backup(name="restored-index", backup_id="bk-nulls", timeout=-1)
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert set(body) == {"name"}
     assert None not in body.values()
 
@@ -244,7 +276,7 @@ def test_create_index_from_backup_all_optionals_together(pc: Pinecone) -> None:
         timeout=-1,
     )
 
-    assert orjson.loads(route.calls.last.request.content) == {
+    assert json.loads(route.calls.last.request.content) == {
         "name": "restored-index",
         "tags": {"env": "prod"},
         "deletion_protection": "enabled",
@@ -383,7 +415,7 @@ def test_the_how_to_restore_example_puts_read_capacity_on_the_wire(pc: Pinecone)
         exec(compile(block, str(HOW_TO), "exec"), {"pc": pc})  # noqa: S102
 
     assert route.called
-    assert "read_capacity" in orjson.loads(route.calls.last.request.content)
+    assert "read_capacity" in json.loads(route.calls.last.request.content)
 
 
 _RESTORE_DOCS = [

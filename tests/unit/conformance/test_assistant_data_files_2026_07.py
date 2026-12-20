@@ -32,13 +32,13 @@ Paths carry the ``/assistant`` prefix the SDK really sends, which the spec's
 from __future__ import annotations
 
 import io
+import json
 import re
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import patch
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import HealthCheck, given, settings
@@ -46,6 +46,7 @@ from hypothesis import strategies as st
 from typing_extensions import assert_type
 
 from pinecone._internal.config import PineconeConfig
+from pinecone._internal.constants import ASSISTANT_API_VERSION
 from pinecone.client.assistants import Assistants
 from pinecone.errors.exceptions import ApiError, PineconeError
 from pinecone.models.assistant.file_model import AssistantFileModel
@@ -207,7 +208,7 @@ def test_upload_file(claim: Any, assistants: Assistants, respx_mock: respx.MockR
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
     assert fields["file"] == b"%PDF-1.7 pinecone"
-    assert orjson.loads(fields["metadata"]) == {"tags": ["report", "Q4"]}
+    assert json.loads(fields["metadata"]) == {"tags": ["report", "Q4"]}
     assert "metadata" not in request.url.params
     assert request.url.params["multimodal"] == "true"
 
@@ -245,7 +246,7 @@ def test_upsert_file(claim: Any, assistants: Assistants, respx_mock: respx.MockR
     request = route.calls.last.request
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
-    assert orjson.loads(fields["metadata"]) == {"published": "2025-10-01"}
+    assert json.loads(fields["metadata"]) == {"published": "2025-10-01"}
     assert "metadata" not in request.url.params
 
     claim.assert_request(request)
@@ -324,7 +325,7 @@ def test_list_files(claim: Any, assistants: Assistants, respx_mock: respx.MockRo
 
     request = route.calls.last.request
     assert request.url.params["limit"] == "10"
-    assert orjson.loads(request.url.params["filter"]) == {"tags": {"$in": ["report"]}}
+    assert json.loads(request.url.params["filter"]) == {"tags": {"$in": ["report"]}}
     claim.assert_request(request)
     claim.assert_api_version(request)
     claim.assert_roundtrip(ListFilesResponse, FILE_LIST, optional_absent=["pagination"])
@@ -348,7 +349,7 @@ def test_delete_file_204_is_success_with_no_body(
 
     assert route.call_count == 1
     assert operations.call_count == 0
-    assert route.calls.last.request.headers["x-pinecone-api-version"] == "2026-07"
+    assert route.calls.last.request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
 
 
 def test_metadata_is_never_sent_as_a_query_parameter(
@@ -486,7 +487,7 @@ def test_a_16kb_metadata_document_still_travels_in_the_multipart_body(
     )
 
     request = route.calls.last.request
-    assert orjson.loads(multipart_fields(request)["metadata"]) == metadata
+    assert json.loads(multipart_fields(request)["metadata"]) == metadata
     assert "metadata" not in request.url.params
 
 
@@ -547,7 +548,7 @@ def test_metadata_round_trips_through_the_multipart_field(
 
     fields = multipart_fields(request)
     assert set(fields) == {"file", "metadata"}
-    assert orjson.loads(fields["metadata"]) == metadata
+    assert json.loads(fields["metadata"]) == metadata
     assert "metadata" not in request.url.params
 
 
@@ -598,7 +599,7 @@ def test_upload_polls_the_operation_not_the_file(
     assert operations.call_count == 3
     assert describe.call_count == 1
     for call in operations.calls:
-        assert call.request.headers["x-pinecone-api-version"] == "2026-07"
+        assert call.request.headers["x-pinecone-api-version"] == ASSISTANT_API_VERSION
 
 
 def test_one_cached_data_plane_client_serves_every_file_operation(

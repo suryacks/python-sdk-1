@@ -13,11 +13,11 @@ version header on the wire comes from the SDK's own constant.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from typing_extensions import assert_type
@@ -59,6 +59,7 @@ API_KEY: dict[str, Any] = {
     "name": "devkey",
     "project_id": "5c8b1a1e-4e6b-4c1a-9a1e-9c8b1a1e4e6b",
     "roles": ["ProjectEditor", "DataPlaneViewer"],
+    "created_at": "2026-04-10T15:23:00Z",
 }
 
 API_KEY_WITH_SECRET: dict[str, Any] = {"key": API_KEY, "value": "pckey_devkey_abc123"}
@@ -108,7 +109,7 @@ def test_create_project(claim: Any, admin: Admin, respx_mock: respx.MockRouter) 
     assert result.id == PROJECT_ID
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "name": "chatbot-prod",
         "max_pods": 5,
         "force_encryption_with_cmek": True,
@@ -143,7 +144,7 @@ def test_update_project(claim: Any, admin: Admin, respx_mock: respx.MockRouter) 
     assert result.max_pods == 5
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {"name": "chatbot-prod", "max_pods": 5}
+    assert json.loads(request.content) == {"name": "chatbot-prod", "max_pods": 5}
     claim.assert_request(request)
     claim.assert_api_version(request)
     claim.assert_roundtrip(ProjectModel, PROJECT, optional_absent=["created_at"])
@@ -204,7 +205,7 @@ def test_update_organization(claim: Any, admin: Admin, respx_mock: respx.MockRou
     assert result.name == "acme-corp"
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {"name": "acme-corp"}
+    assert json.loads(request.content) == {"name": "acme-corp"}
     claim.assert_request(request)
     claim.assert_api_version(request)
     claim.assert_roundtrip(OrganizationModel, ORGANIZATION, optional_absent=[])
@@ -254,7 +255,7 @@ def test_create_api_key(claim: Any, admin: Admin, respx_mock: respx.MockRouter) 
     assert result.value == "pckey_devkey_abc123"
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "name": "devkey",
         "roles": ["ProjectEditor", "DataPlaneViewer"],
     }
@@ -290,7 +291,7 @@ def test_update_api_key(claim: Any, admin: Admin, respx_mock: respx.MockRouter) 
     assert result.name == "devkey"
 
     request = route.calls.last.request
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "name": "devkey",
         "roles": ["ProjectEditor", "DataPlaneViewer"],
     }

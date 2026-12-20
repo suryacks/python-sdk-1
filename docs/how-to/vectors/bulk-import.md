@@ -27,7 +27,9 @@ The source must be a directory of Parquet files formatted to the
 
 The `uri` names that directory prefix, never an individual file, and takes one of three
 forms: `s3://` for Amazon S3, `gs://` for Google Cloud Storage, or an `https://` URL
-naming an Azure Blob Storage container. An `s3://` source requires that the index itself
+naming an Azure Blob Storage container.
+
+An `s3://` source requires that the index itself
 be hosted on AWS. For a private bucket, pass `integration_id`: the ID of a storage
 integration in your project that grants Pinecone read access. Its cloud provider must
 match the `uri` scheme.
@@ -132,7 +134,7 @@ interval is already generous.
 {meth}`~pinecone.index.Index.list_imports` yields one
 {class}`~pinecone.models.imports.model.ImportModel` per import operation, following the
 pagination tokens itself. Note that it yields **individual operations**, not pages —
-unlike {meth}`~pinecone.index.Index.list_namespaces`, which yields a page at a time. Both
+unlike {meth}`index.namespaces.list() <pinecone.client.namespaces.Namespaces.list>`, which yields a page at a time. Both
 are plain generators, so nothing is requested until you iterate:
 
 ```python

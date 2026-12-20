@@ -3,9 +3,13 @@
 {meth}`~pinecone.client.documents.Documents.search` ranks the documents in one namespace
 by the clauses in `score_by` and returns the `top_k` best. The examples continue the
 `article-search` index from [Declare a schema and upsert documents](schema-and-upsert.md):
-a `dense_vector` field `body_vector` and a `sparse_vector` field `body_sparse_vector`,
-computed from `body` by your embedding model; full-text `title` and `body` fields; and
-`category` and `year` metadata. Searches that have Pinecone embed
+
+- a `dense_vector` field `body_vector` and a `sparse_vector` field `body_sparse_vector`,
+  computed from `body` by your embedding model
+- full-text `title` and `body` fields
+- `category` and `year` metadata
+
+Searches that have Pinecone embed
 the query use `support-articles`, the same kind of index with Pinecone embedding `body`.
 
 ```python
@@ -81,7 +85,9 @@ response = index.documents.search(
 #### Optional: set the task type for `EmbedQuery`
 
 `EmbedQuery` embeds the query with the field's `read_parameters`. To override them for one
-search, pass `parameters`. Only `task_type` can be set, and only on a field whose model
+search, pass `parameters`.
+
+Only `task_type` can be set, and only on a field whose model
 accepts it; {meth}`pc.inference.list_models() <pinecone.client.inference.Inference.list_models>`
 lists the models. See {class}`~pinecone.models.documents.score_by.EmbedQuery` for the
 parameter reference.
@@ -188,8 +194,14 @@ To weight terms or combine several full-text clauses, see [Combine clauses](#com
 
 `text` and `query_string` clauses can share one `score_by` list. They are OR'd: a
 document that matches any clause is returned, and one that matches several scores the
-sum of its scores. Repeating a clause does not up-weight it; to weight a term, give it a
-`^N` boost inside a `QueryStringQuery`, such as `title:aqueduct^3`. To require terms
+sum of its scores.
+
+Repeating a clause does not up-weight it, but one query written as
+both a `text` and a `query_string` clause is not a repeat: a document matching both
+scores the sum of the two.
+
+To weight a term, give it a `^N` boost inside a
+`QueryStringQuery`, such as `title:aqueduct^3`. To require terms
 together, use `AND` inside one `QueryStringQuery`.
 
 This search matches "roman aqueduct" in `title` or `body`, and ranks documents whose
@@ -208,24 +220,69 @@ response = index.documents.search(
 )
 ```
 
-Currently, a `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause must be
-the only clause in `score_by`. To rank by meaning and keep only documents that contain
-certain words, add a text-match filter, as in [Filter the search](#filter-the-search).
-To rank by both meaning and keywords, run one search per clause and merge the results in
-your code, for example with
-[reciprocal rank fusion](https://docs.pinecone.io/guides/search/reciprocal-rank-fusion).
+A `dense_vector`, `sparse_vector`, `embed`, or `sparse_embed` clause combines with
+another clause only through `fusion=`. Without it, a typed clause raises
+`PineconeValueError` before sending, and a dict clause is sent and rejected by the server
+with an `ApiError` (`INVALID_ARGUMENT`). To rank by meaning and keep only documents that
+contain certain words, add a text-match filter instead, as in [Filter the search](#filter-the-search).
+
+To rank by both meaning and keywords, pass `fusion=RrfFusion()`: reciprocal rank fusion
+ranks each clause on its own and merges the rankings. Every clause is its own ranked
+list, so a clause given twice counts twice. A fused match's `score` orders the results
+but is not a similarity.
+
+To weight one clause over another, give each clause an `alias` and set `weight` and
+`window` per alias in `clauses` (see {class}`~pinecone.models.documents.fusion.RrfFusion`).
+Set an alias on every clause or on none, each different. Without `fusion`, a search with
+more than one clause refuses aliases.
+
+```python
+from pinecone import DenseVectorQuery, FusionClause, RrfFusion, TextQuery
+
+response = index.documents.search(
+    namespace="articles-en",
+    top_k=10,
+    score_by=[
+        TextQuery(query="roman aqueduct", fields=["body"], alias="lexical"),
+        DenseVectorQuery(field="body_vector", values=[0.012, -0.087, 0.153], alias="semantic"),
+    ],
+    fusion=RrfFusion(
+        clauses={
+            "lexical": FusionClause(weight=2, window=50),
+            "semantic": FusionClause(weight=1, window=300),
+        },
+    ),
+)
+```
+
+A fused search can raise `FailedPreconditionError` (error code `FAILED_PRECONDITION`) for
+one of two reasons, and only its `message` tells them apart:
+
+- If the message says rank fusion is not enabled, `fusion` is not available where you
+  are searching, and retrying does not help. Remove `fusion` and every clause `alias`,
+  then search with one clause, or with only `text` and `query_string` clauses. There is
+  no single-request form of a hybrid search without fusion: rank by one clause and
+  narrow the results with a text-match filter, as in
+  [Filter the search](#filter-the-search).
+- A Dedicated index scaling up from zero replicas raises the same error for any
+  search. It clears: retry once `pc.indexes.describe()` reports
+  `read_capacity.status.state` as `"Ready"`. An index set to zero replicas instead
+  fails every search with an `ApiError` until you scale it up.
 
 ## Choose what comes back
 
 `response.matches` is ordered best first; an empty list means nothing matched. Each match
 is a {class}`~pinecone.models.documents.document.Document`: read `doc.id` and
-`doc.score`, then your own fields as attributes.
+`doc.score`, then your own fields as attributes (`doc.title`) or by key (`doc["title"]`).
 
 By default a match carries only its ID and score. Name the fields you will read in
-`include_fields`, or pass `["*"]` for every stored field. Use `doc.get("year")` for a
-field some documents lack, since attribute access raises `AttributeError` when the field
-is absent. A string field declared with `store_text=False` has no stored text to return,
-and naming it in `include_fields` fails with a `400`.
+`include_fields`, or pass `["*"]` for every stored field.
+
+Use `doc.get("year")` for a
+field some documents lack, or check `"year" in doc` first, since attribute and key access
+raise `AttributeError` and `KeyError` when the field is absent. A string field declared
+with `store_text=False` has no stored text to return, and naming it in `include_fields`
+fails with a `400`.
 
 ## Filter the search
 
@@ -255,6 +312,10 @@ response = index.documents.search(
     },
 )
 ```
+
+A `datetime`, `date`, or `time` value in a filter is sent as its ISO-8601 string. `$eq`
+matches it against the stored string, but `$gt`, `$gte`, `$lt`, and `$lte` take numbers
+only and reject it with a `400`, so use a numeric timestamp field for range queries.
 
 To assemble a filter in code, {class}`~pinecone.utils.filter_builder.Field` builds the
 same dict; pass its `to_dict()` result as `filter`:

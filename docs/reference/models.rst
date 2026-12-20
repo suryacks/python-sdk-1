@@ -4,10 +4,6 @@ Models
 The types SDK methods return and accept, grouped by area. Models are
 :class:`msgspec.Struct` subclasses; read fields as attributes (``idx.name``).
 
-.. contents:: Sections
-   :local:
-   :depth: 1
-
 Index models
 ------------
 
@@ -203,6 +199,26 @@ Read capacity models
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.indexes.read_capacity.ScalingConfigAuto
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityParams
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityDedicatedParams
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityManualScaling
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.indexes.read_capacity.ReadCapacityAutoScaling
+   :members:
+   :show-inheritance:
+
 Vector models
 -------------
 
@@ -389,6 +405,16 @@ Document scoring
    :members:
    :show-inheritance:
 
+``fusion`` merges the rankings of several ``score_by`` clauses into one.
+
+.. autoclass:: pinecone.models.documents.fusion.RrfFusion
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.documents.fusion.FusionClause
+   :members:
+   :show-inheritance:
+
 Document responses
 ~~~~~~~~~~~~~~~~~~
 
@@ -451,6 +477,9 @@ a validation error names a field.
    :members:
    :show-inheritance:
 
+.. autoclass:: pinecone.models.documents.requests.ClauseDict
+   :show-inheritance:
+
 .. autoclass:: pinecone.models.documents.requests.FetchDocumentsRequest
    :members:
    :show-inheritance:
@@ -475,6 +504,10 @@ Inference models
    :show-inheritance:
 
 .. autoclass:: pinecone.models.inference.embed.SparseEmbedding
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.inference.embed.UnknownEmbedding
    :members:
    :show-inheritance:
 
@@ -524,6 +557,10 @@ Import models
    :show-inheritance:
 
    .. automethod:: to_dict
+
+.. autoclass:: pinecone.models.imports.model.ImportValidationResult
+   :members:
+   :show-inheritance:
 
 .. autoclass:: pinecone.models.imports.list.ImportList
    :members:
@@ -608,6 +645,36 @@ Backup schedule models
    :members:
    :show-inheritance:
 
+Incompatible resources
+----------------------
+
+.. automodule:: pinecone.models.incompatible
+   :no-members:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleResource
+   :members: resource_id
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleIndex
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleCollection
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleBackup
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleRestoreJob
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.incompatible.IncompatibleBackupSchedule
+   :members:
+   :show-inheritance:
+
 Namespace models
 ----------------
 
@@ -628,6 +695,14 @@ Namespace models
    :show-inheritance:
 
 .. autoclass:: pinecone.models.namespaces.models.IndexedFields
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.namespaces.models.NamespaceAliasDescription
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.namespaces.models.ListNamespaceAliasesResponse
    :members:
    :show-inheritance:
 
@@ -743,6 +818,10 @@ Admin models
    :show-inheritance:
 
 .. autoclass:: pinecone.models.admin.user.UserModel
+   :members:
+   :show-inheritance:
+
+.. autoclass:: pinecone.models.admin.user.UserAccount
    :members:
    :show-inheritance:
 

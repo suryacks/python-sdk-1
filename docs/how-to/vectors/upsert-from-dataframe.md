@@ -24,16 +24,12 @@ interfaces divide.
 :::
 
 :::{important}
-`pandas` is not an SDK dependency. Install it yourself; without it the call raises a
-`RuntimeError`. To skip pandas, {meth}`~pinecone.index.Index.upsert` with `batch_size`
+`pandas` is not an SDK dependency. Install it yourself; without it the call raises
+`PineconeRuntimeError`, which is also a `RuntimeError`. To skip pandas,
+{meth}`~pinecone.index.Index.upsert` with `batch_size`
 does the same parallel batching from a list of vectors; see
 [Large datasets](upsert-and-query.md#large-datasets).
 :::
-
-```{contents}
-:local:
-:depth: 2
-```
 
 ## When to use it
 
@@ -101,11 +97,15 @@ parameter and its default. How to choose values:
 
 ### `batch_size`: rows per request
 
-Lower it when rows are heavy (high-dimension vectors or large metadata) so each request
-stays inside the server's caps on vector count and request size, and each retry re-sends
-less. Raise it for small vectors when you want fewer round trips, and check the result:
-the server, not the SDK, decides when a request is too big. A batch succeeds or fails as
-a unit, so `batch_size` is also your unit of retry.
+The default of 100 rows fits a request for most embedding widths. Lower it when rows are
+heavy (high-dimension vectors or large metadata) so each request stays inside the
+server's caps on vector count and request size, and each retry re-sends less. Raise it
+for small vectors when you want fewer round trips: the server, not the SDK, decides when
+a request is too big.
+
+A batch the server rejects for size is halved and each half resent, so it still lands,
+at the cost of the rejected requests. Any other failure fails the batch as a unit, so
+`batch_size` is also your unit of retry.
 
 ### `max_concurrency`: parallelism ceiling
 
@@ -118,7 +118,9 @@ latency-sensitive query traffic. Raise it only after measuring; see
 
 This bounds a single request attempt. The SDK retries a batch that times out like any
 other transient failure, so one batch can take several multiples of `timeout` before it
-is reported as failed. Raise `timeout` when batches are large or the network is slow.
+is reported as failed.
+
+Raise `timeout` when batches are large or the network is slow.
 {doc}`/guides/retries` explains what is retried and which retry settings reach the data
 plane.
 
@@ -139,7 +141,7 @@ or a pipeline stage. On expiry:
 straight back in.
 
 There is no default deadline, because a slow but progressing ingest is healthy. The SDK's
-stall detector gives up early when the backend stops responding, but it does not cover
+stall detector gives up early when the index stops responding, but it does not cover
 every outage, so `total_timeout` is the only guaranteed wall-clock bound.
 
 ## Recipe: the nightly job
@@ -240,7 +242,7 @@ Each error's `disposition` says how far its batch got:
 - `"rejected"`: the request reached the server and came back with an error, so the
   write may have landed anyway.
 - `"unsent"`: `total_timeout` expired before the batch was sent.
-- `"abandoned"`: the stall detector judged the backend unavailable and dropped the
+- `"abandoned"`: the stall detector judged the index unavailable and dropped the
   remaining batches without sending them. Treat it like any other partial failure and
   retry later.
 

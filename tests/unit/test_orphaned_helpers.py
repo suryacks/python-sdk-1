@@ -22,9 +22,7 @@ from scripts.find_orphaned_helpers import find_orphaned_helpers
 
 ACKNOWLEDGED_ORPHANS = frozenset(
     {
-        "build_byoc_body",
         "build_integrated_body",
-        "validate_read_capacity",
         "_normalize_schema",
         "chunked",
         "with_progress",
@@ -51,7 +49,7 @@ def test_no_new_orphaned_helpers() -> None:
     new = found - EXPECTED_ORPHANS
     assert not new, (
         f"new orphaned helper(s) with no production caller: {sorted(new)}. "
-        "See ticket #337 and https://github.com/pinecone-io/python-sdk-internal/issues/479 "
+        "See tickets #337 and #479 "
         "for the pattern; delete the helper (and its now-dead test), wire it up if it "
         "was meant to be, or add it to ACKNOWLEDGED_ORPHANS with a tracking issue."
     )

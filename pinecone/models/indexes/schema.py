@@ -136,30 +136,38 @@ class SemanticTextField(Struct, tag="semantic_text", tag_field="type", kw_only=T
 
     With a semantic text field you upsert and query plain text and never
     handle a vector yourself. That is the difference from
-    :class:`DenseVectorField`, where producing the embedding is your job. Legacy integrated indexes
-    require the legacy Records API (``upsert_records`` and ``search``). For
-    new work, create a document index with a :class:`StringField` that uses
-    integrated embedding (``embed`` or ``sparse_embed``) instead: a document
-    index is read and written through ``index.documents``, and describe
-    reports the field as a ``string``.
+    :class:`DenseVectorField`, where producing the embedding is your job.
+    Legacy integrated indexes require the legacy Records API
+    (``upsert_records`` and ``search``).
+
+    For new work, create a document index with a :class:`StringField` that
+    uses integrated embedding (``embed`` or ``sparse_embed``) instead. A
+    document index is read and written through ``index.documents``, and
+    describe reports the field as a ``string``.
 
     **Response-only, and there is exactly one way to get one:**
     :meth:`~pinecone.client.indexes.Indexes.create_for_model`, which names the
-    field after the ``field_map`` text entry. Writing ``"type":
-    "semantic_text"`` into a ``schema=`` you pass to :meth:`create
-    <pinecone.client.indexes.Indexes.create>` is not the other way: the
-    client sends it and the server rejects it, and because one bad field fails
-    the whole schema the index is not created at all. The 9.x
-    ``spec=IntegratedSpec(...)`` route is gone too; it raises
-    :exc:`~pinecone.errors.exceptions.PineconeTypeError` naming
-    ``create_for_model`` as the replacement. The model cannot be changed once
+    field after the ``field_map`` text entry. The model cannot be changed once
     the index exists.
+
+    Writing ``"type": "semantic_text"`` into a ``schema=`` you pass to
+    :meth:`create <pinecone.client.indexes.Indexes.create>` is not the other
+    way. The client sends it and the server rejects it. Because one bad field
+    fails the whole schema, the index is not created at all.
+
+    The 9.x ``spec=IntegratedSpec(...)`` route is gone too. It raises
+    :exc:`~pinecone.errors.exceptions.PineconeTypeError` naming
+    ``create_for_model`` as the replacement.
 
     Attributes:
         model: Embedding model doing the work, e.g.
             ``"multilingual-e5-large"``.
         metric: How similarity is scored, or ``None`` when the field uses the
             model's own default.
+        dimension: Width of the dense vectors the model produces, such as
+            ``1024``. ``None`` for a model that produces sparse vectors, and on
+            older indexes that do not report it: the API sends ``0`` or
+            ``null`` there, and both read as ``None``.
         description: Free-text note about the field, or ``None``.
         read_parameters: Extra arguments passed to the model when embedding a
             query, e.g. ``{"input_type": "query"}``, or ``None``.
@@ -169,9 +177,14 @@ class SemanticTextField(Struct, tag="semantic_text", tag_field="type", kw_only=T
 
     model: str
     metric: str | None = None
+    dimension: int | None = None
     description: str | None = None
     read_parameters: dict[str, Any] | None = None
     write_parameters: dict[str, Any] | None = None
+
+    def __post_init__(self) -> None:
+        if self.dimension == 0:
+            self.dimension = None
 
 
 class NgramConfig(Struct, kw_only=True):
@@ -251,8 +264,9 @@ class FieldEmbedConfig(Struct, kw_only=True):
     The configuration is fixed at creation.
 
     The parameter defaults are chosen per model and are rarely worth changing.
-    ``pc.inference.get_model(model).supported_parameters`` lists the keys a
-    model accepts, and the `model guide
+    ``pc.inference.get_model(model=...).supported_parameters`` lists the keys a
+    model accepts, except that ``processing_location`` goes on the ``embed``
+    configuration itself, not in ``write_parameters``. The `model guide
     <https://docs.pinecone.io/guides/index-data/create-an-index#embedding-models>`_ describes
     each model.
 
@@ -276,12 +290,19 @@ class FieldEmbedConfig(Struct, kw_only=True):
             ``"us"``. Supported values depend on the model and your plan. See
             the `processing locations guide
             <https://docs.pinecone.io/guides/index-data/processing-locations>`_.
-            ``None`` on create takes the model's default.
+            ``None`` on create takes the model's default. If you set it,
+            upgrade any tooling that copies or recreates indexes from
+            ``describe()`` to 10.3.0 first: 10.2.0's describe drops the key,
+            so a clone created from its schema silently gets ``"global"``.
         write_parameters: Model parameters used when embedding document text,
-            e.g. ``{"dimension": 1024}``. Describe reports them merged with the
+            e.g. ``{"truncate": "NONE"}``. Set the embedding width with
+            ``dimension``, not here; the server rejects ``dimension`` in
+            ``write_parameters``. Describe reports them merged with the
             model's defaults.
         read_parameters: Model parameters used when embedding query text,
-            e.g. ``{"dimension": 1024}``. Describe reports them merged with the
+            e.g. ``{"truncate": "NONE"}``. Set the embedding width with
+            ``dimension``, not here; the server rejects ``dimension`` in
+            ``read_parameters``. Describe reports them merged with the
             model's defaults.
 
     Examples:
@@ -309,9 +330,11 @@ class FieldSparseEmbedConfig(Struct, kw_only=True):
     :class:`FieldEmbedConfig`, with a sparse model, and is searched with a
     :class:`~pinecone.models.documents.score_by.SparseEmbedQuery`. A sparse
     embedding has no dimension and no metric, so there is nothing to set but
-    the model and its parameters. As with :class:`FieldEmbedConfig`, the
-    parameter defaults are chosen per model and are rarely worth changing;
-    ``pc.inference.get_model(model).supported_parameters`` lists the keys a
+    the model and its parameters.
+
+    As with :class:`FieldEmbedConfig`, the parameter defaults are chosen per
+    model and are rarely worth changing.
+    ``pc.inference.get_model(model=...).supported_parameters`` lists the keys a
     model accepts, and the `model guide
     <https://docs.pinecone.io/guides/index-data/create-an-index#embedding-models>`_ describes
     each model.
@@ -347,9 +370,13 @@ class StringField(Struct, tag="string", tag_field="type", kw_only=True):
 
     A string field you declare on create must carry at least one search
     configuration, because search is the only reason the schema takes a string
-    field: ``full_text_search`` for keyword search, ``embed`` to have Pinecone
-    embed the text into a dense vector, ``sparse_embed`` for a learned-sparse
-    one. They combine on one field, so the same text can be searched all three
+    field:
+
+    - ``full_text_search`` for keyword search.
+    - ``embed`` to have Pinecone embed the text into a dense vector.
+    - ``sparse_embed`` to have Pinecone embed it into a learned-sparse vector.
+
+    They combine on one field, so the same text can be searched all three
     ways. Text you only want to filter on is not declared at all: put it in
     the documents you upsert. Its ``type`` in a ``schema=`` dict is
     ``"string"``.
@@ -357,19 +384,23 @@ class StringField(Struct, tag="string", tag_field="type", kw_only=True):
     **Stored text.** ``store_text`` is only meaningful as ``False``, on a field
     with ``embed`` or ``sparse_embed``. The server rejects ``store_text=False``
     on a field without ``embed`` or ``sparse_embed``, and together with
-    ``full_text_search``, each with a ``400``. By default the field's text is
-    stored, and stored text is always indexed for full-text search: declare
-    only ``embed`` and describe reports ``full_text_search`` with default
-    settings as well.
+    ``full_text_search``, each with a ``400``.
+
+    By default the field's text is stored, and stored text is always indexed
+    for full-text search. Declare only ``embed`` and describe reports
+    ``full_text_search`` with default settings as well.
 
     Turning off text storage can save space when the field is only used for
     similarity search, or keep sensitive text out of Pinecone. It also means
-    the field has no full-text search: it cannot be returned, so a fetch or
-    search whose ``include_fields`` names it is rejected with a ``400``
-    (``["*"]`` leaves it out), and it cannot be scored by ``text`` or
-    ``query_string`` or matched by ``$match_*`` filters. If you're not sure
-    whether you'll need full-text search, keep text storage on, for more
-    search flexibility later.
+    the field has no full-text search:
+
+    - It cannot be returned. A fetch or search whose ``include_fields`` names
+      it is rejected with a ``400``, and ``["*"]`` leaves it out.
+    - It cannot be scored by ``text`` or ``query_string``, or matched by
+      ``$match_*`` filters.
+
+    If you're not sure whether you'll need full-text search, keep text
+    storage on, for more search flexibility later.
 
     The setting is fixed at creation.
 
@@ -423,7 +454,9 @@ class StringListField(Struct, tag="string_list", tag_field="type", kw_only=True)
 
     **Response-only.** On a documents index, ``describe`` lists only the
     fields you declared, even after you upsert undeclared metadata of this
-    kind. The server keeps this type so it can read schemas stored earlier, so
+    kind.
+
+    The server keeps this type so it can read schemas stored earlier, so
     an index that already stores one may still return it. Sending
     ``string_list`` in a ``schema=`` on create is rejected, and one rejected
     field fails the whole schema. Upsert the list as an ordinary document
@@ -443,7 +476,9 @@ class BooleanField(Struct, tag="boolean", tag_field="type", kw_only=True):
 
     **Response-only.** On a documents index, ``describe`` lists only the
     fields you declared, even after you upsert undeclared metadata of this
-    kind. The server keeps this type so it can read schemas stored earlier, so
+    kind.
+
+    The server keeps this type so it can read schemas stored earlier, so
     an index that already stores one may still return it. Sending ``boolean``
     in a ``schema=`` on create is rejected, and one rejected field fails the
     whole schema. Upsert the value as an ordinary document value instead.
@@ -461,22 +496,22 @@ class IntegerField(Struct, tag="integer", tag_field="type", kw_only=True):
     """Integer metadata on an index that predates numeric normalisation.
 
     **Response-only, and the one field type with a sharp edge.** Numbers are
-    normalised to ``float`` at upsert time now, so ``integer`` only ever comes
-    back from an older index. There is no ``integer`` type in the create
-    schema, and sending one is rejected with a 422 whose body is plain text
-    rather than a structured API error, so it carries no error code. The
-    message does name the field path, as in ``schema.fields.<name>.type``, so it
-    tells you which field to drop.
+    normalised to ``float`` at upsert time, so ``integer`` only ever comes
+    back from an older index. The create schema has no ``integer`` type:
+    sending one raises :exc:`~pinecone.errors.exceptions.ApiError` with
+    ``status_code`` 422.
 
-    This matters for describe-then-create: a schema read off an old index
+    The error message names the field path, as in
+    ``schema.fields.<name>.type``, so it tells you which field to drop. This
+    matters for describe-then-create: a schema read off an old index
     cannot be handed straight to :meth:`create
     <pinecone.client.indexes.Indexes.create>`. Drop its integer fields, since
     numeric metadata is indexed for filtering automatically at upsert time.
+
     :class:`~pinecone.schema_builder.SchemaBuilder` has no method for this
     type and refuses ``{"type": "integer"}`` passed through
-    :meth:`~pinecone.schema_builder.SchemaBuilder.add_custom_field`, so
-    building the schema that way fails client-side with an explanation
-    instead.
+    :meth:`~pinecone.schema_builder.SchemaBuilder.add_custom_field`. Building
+    the schema that way fails client-side with an explanation instead.
 
     Attributes:
         description: Free-text note about the field, or ``None``.
@@ -491,13 +526,15 @@ class FloatField(Struct, tag="float", tag_field="type", kw_only=True):
     """Numeric metadata, filterable and range-comparable.
 
     Double-precision throughout, which is why range filters like
-    ``year >= 2020`` work on it and why there is no separate integer type:
-    integers are stored and filtered as floats, and ``float`` is the only
-    numeric type name the API uses.
+    ``year >= 2020`` work on it. It is also why there is no separate integer
+    type: integers are stored and filtered as floats, and ``float`` is the
+    only numeric type name the API uses.
 
     **Response-only.** On a documents index, ``describe`` lists only the
     fields you declared, even after you upsert undeclared metadata of this
-    kind. The server keeps this type so it can read schemas stored earlier, so
+    kind.
+
+    The server keeps this type so it can read schemas stored earlier, so
     an index that already stores one may still return it. Sending ``float`` in
     a ``schema=`` on create is rejected, and one rejected field fails the
     whole schema. Upsert the number as an ordinary document value instead.
@@ -560,17 +597,19 @@ class IndexSchema(Struct, kw_only=True):
     key, and that type is what decides how the field can be searched.
     **A ``schema=`` you pass to :meth:`create
     <pinecone.client.indexes.Indexes.create>` declares searchable fields, and
-    only those**: exactly the three types below. Metadata you merely want to
-    filter on stays out of it: put it in the documents you upsert and it is
-    indexed for filtering automatically. A schema in which no field carries a
-    ``type`` is the 9.x metadata shape, and the client rejects it with
+    only those**: exactly the three types below.
+
+    Metadata you merely want to filter on stays out of it: put it in the
+    documents you upsert and it is indexed for filtering automatically. A
+    schema in which no field carries a ``type`` is the 9.x metadata shape, and
+    the client rejects it with
     :exc:`~pinecone.errors.exceptions.PineconeValueError` before sending.
 
     The remaining types are never accepted on create; ``describe`` returns
     them only from an index that already stores them. Declaring one is
-    rejected, and because one bad field fails the whole schema, a single
+    rejected, and one bad field fails the whole schema. A single
     response-only field turns the entire create call into an error rather than
-    being ignored. That is what makes a describe-then-create round-trip
+    being ignored, which is what makes a describe-then-create round-trip
     fail.
 
     Declarable when you create an index:
@@ -617,6 +656,8 @@ class IndexSchema(Struct, kw_only=True):
 
     Attributes:
         fields: Field name to its typed definition, one of the types above.
+            A field whose ``type`` this SDK version does not know is left
+            out, so an index created by a newer API still describes.
 
     Examples:
         >>> idx = pc.indexes.describe("semantic-search")

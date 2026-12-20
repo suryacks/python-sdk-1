@@ -19,15 +19,15 @@ modulo that one word.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, DATA_PLANE_API_VERSION
 from pinecone.async_client.async_index import AsyncIndex
 from pinecone.index import Index
 from tests.factories import make_namespace_description_response
@@ -136,7 +136,7 @@ def _snapshot(request: httpx.Request) -> dict[str, Any]:
         "method": request.method,
         "raw_path": request.url.raw_path.decode(),
         "query": dict(request.url.params),
-        "body": orjson.loads(request.content) if request.content else None,
+        "body": json.loads(request.content) if request.content else None,
         "api_version": request.headers[API_VERSION_HEADER],
     }
 
@@ -173,7 +173,7 @@ async def test_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
 
 
 @respx.mock
@@ -189,7 +189,7 @@ async def test_list_namespaces_generator_snapshot_parity(
     async_snapshot = _snapshot(respx.calls.last.request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
 
 
 @respx.mock

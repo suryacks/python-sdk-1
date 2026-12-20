@@ -1,4 +1,4 @@
-# Sync vs Async Clients
+# Sync vs async clients
 
 The SDK ships two client pairs over the same API, plus a sync-only gRPC data-plane client.
 
@@ -20,10 +20,10 @@ to a thread; `await` avoids both.
 
 Use the sync client everywhere else: scripts, CLI tools, notebooks, batch jobs, and any
 application that is not already running an event loop. It is not the slower choice for bulk
-upsert; see [Async Concurrency](performance.md#async-concurrency).
+upsert; see [Async concurrency](performance.md#async-concurrency).
 
 There is no async gRPC client. `GrpcIndex` is sync-only, so async code uses `AsyncIndex`
-over HTTP. See [Using the gRPC Client](grpc.md).
+over HTTP. See [Using the gRPC client](grpc.md).
 
 
 ## The one shape difference
@@ -32,9 +32,12 @@ The two clients carry the same methods with the same names and arguments. The on
 difference in shape is `index()`.
 
 `Pinecone.index()` is a plain call. `AsyncPinecone.index()` is a coroutine and must be
-awaited. Both resolve a host the same way: an explicit `host` is used as-is, a name is
-served from the client's host cache, and a name that misses the cache costs one describe
-request. Awaiting is what makes that request non-blocking.
+awaited. Both resolve a host the same way:
+
+- An explicit `host` is used as-is.
+- A name is served from the client's host cache.
+- A name that misses the cache costs one describe request. Awaiting is what makes that
+  request non-blocking.
 
 ::::{tabs}
 :::{tab} Sync
@@ -123,9 +126,10 @@ asyncio.run(main())
 ```
 
 `await pc.indexes.list()` raises `TypeError`. The same holds for `pc.indexes.list_backups()`,
-`index.documents.list()`, and the other paginator-returning methods. Methods that return a
-single page, such as `pc.backups.list()`, are coroutines and are awaited. See
-[Pagination](pagination.md).
+`index.documents.list()`, and the other paginator-returning methods.
+
+Methods that return a single page, such as `pc.backups.list()`, are coroutines and are
+awaited. See [Pagination](pagination.md).
 
 
 ## Closing clients
@@ -188,7 +192,17 @@ asyncio.run(main())
 
 A client carries your API key, resolved host, and connection pool, so build one and reuse
 it rather than constructing one per call. See
-[Connection Pooling](performance.md#connection-pooling).
+[Connection pooling](performance.md#connection-pooling).
+
+A closed client stays closed: any call on it raises `PineconeError`, so build a new client
+rather than reusing one after `close()` or after its `with` block exits.
+
+Use one async client per event loop. Its connections belong to the loop that opened
+them, so a client shared by two loops running at once raises `PineconeError`.
+
+A client reused across successive `asyncio.run()` calls opens a fresh connection pool on
+each new loop. Entering the client inside the coroutine you pass to `asyncio.run()`, as
+above, avoids sharing a client across loops and reusing it across `asyncio.run()` calls.
 
 
 ## Other differences
@@ -204,7 +218,7 @@ it rather than constructing one per call. See
 
 ## See also
 
-- [How Pinecone Works](concepts.md): the control-plane/data-plane split and the rest of
+- [How Pinecone works](concepts.md): the control-plane/data-plane split and the rest of
   the vocabulary used above.
 - {doc}`AsyncPinecone reference </reference/async-pinecone>` and
   {doc}`AsyncIndex reference </reference/async-index>`.

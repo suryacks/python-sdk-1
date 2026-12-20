@@ -27,17 +27,17 @@ the drained sequence is the strongest available statement.
 from __future__ import annotations
 
 import inspect
+import json
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
 from pinecone._internal.config import PineconeConfig
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, ASSISTANT_API_VERSION
 from pinecone.async_client.assistants import (
     _STREAM_TIMEOUT_FLOOR_SECONDS as _ASYNC_STREAM_FLOOR,
 )
@@ -305,7 +305,7 @@ def _snapshot(request: httpx.Request) -> dict[str, Any]:
         "method": request.method,
         "raw_path": request.url.raw_path.decode(),
         "query": dict(request.url.params),
-        "body": orjson.loads(request.content) if request.content else None,
+        "body": json.loads(request.content) if request.content else None,
         "api_version": request.headers[API_VERSION_HEADER],
     }
 
@@ -345,7 +345,7 @@ async def test_request_snapshot_parity(
     async_snapshot = _snapshot(route.calls[1].request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == ASSISTANT_API_VERSION
     assert async_snapshot["raw_path"].startswith(f"/assistant/chat/{ASSISTANT_NAME}")
 
 
@@ -372,7 +372,7 @@ async def test_streaming_request_snapshot_parity(
     async_snapshot = _snapshot(route.calls[1].request)
 
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == ASSISTANT_API_VERSION
     assert async_snapshot["body"]["stream"] is True
 
     sync_timeout = route.calls[0].request.extensions["timeout"]

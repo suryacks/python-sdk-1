@@ -62,6 +62,11 @@ class AsyncRestoreJobs:
     ) -> RestoreJobList:
         """List one page of the project's restore jobs.
 
+        Restore jobs this API version can't describe are left out and listed in
+        the returned page's ``incompatible`` attribute; the first response that
+        includes any emits a one-time
+        :class:`~pinecone.errors.IncompatibleResourceWarning`.
+
         One call returns one page, and iterating the result does not fetch
         the next one. Follow ``pagination.next`` yourself (see
         `Pagination <https://sdk.pinecone.io/python/guides/pagination.html>`__).
@@ -114,10 +119,11 @@ class AsyncRestoreJobs:
         .. warning::
            The restore-job listing is not exhaustive. Pages can overlap,
            pagination can end while jobs remain, and jobs whose target index
-           has been deleted are left out. De-duplicate by ``restore_job_id``,
-           and never conclude a job does not exist because the listing omits
-           it. To track a specific restore, keep its ``restore_job_id`` and
-           call :meth:`describe`.
+           has been deleted are left out.
+
+           De-duplicate by ``restore_job_id``, and never conclude a job does not
+           exist because the listing omits it. To track a specific restore, keep
+           its ``restore_job_id`` and call :meth:`describe`.
         """
         params: dict[str, Any] = restore_job_list_params(
             limit=limit, pagination_token=pagination_token

@@ -10,12 +10,12 @@ from pinecone import Pinecone
 ```
 
 `from pinecone import *` loads every export and is by far the slowest form. Avoid it in
-startup paths you care about. The HTTP stack (`httpx`, `orjson`) loads when you
-construct a client, not at import.
+startup paths you care about. The HTTP stack (`httpx`) loads when you construct a
+client, not at import.
 
 ### Why does `pc.indexes.list()` yield only a single page?
 
-The server returns every index in one page today. The returned `Paginator` (or
+The server returns every index in one page. The returned `Paginator` (or
 `AsyncPaginator`) still exposes the paginator interface, so code that iterates it keeps
 working if that changes:
 

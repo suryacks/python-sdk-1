@@ -24,27 +24,25 @@ taken after draining the paginator rather than from a bare call.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
-from pinecone._internal.constants import API_VERSION_HEADER
+from pinecone._internal.constants import API_VERSION_HEADER, DATA_PLANE_API_VERSION
 from pinecone.async_client.async_index import AsyncIndex
 from pinecone.async_client.documents import AsyncDocuments
 from pinecone.client.documents import Documents
 from pinecone.index import Index
 from pinecone.models.documents.document import DocumentRecord, UpdateDocumentRecord
 from pinecone.models.documents.score_by import (
-    DenseVectorQuery,
+    EmbedQuery,
     QueryStringQuery,
-    SparseVectorQuery,
     TextQuery,
 )
-from pinecone.models.vectors.sparse import SparseValues
 
 INDEX_HOST = "parity-index-abc123.svc.us-east-1-aws.pinecone.io"
 BASE_URL = f"https://{INDEX_HOST}"
@@ -136,37 +134,27 @@ _ERROR_CASES: list[tuple[str, dict[str, Any]]] = [
             "score_by": [{"type": "query_string", "query": f"q{i}"} for i in range(101)],
         },
     ),
-    (
-        "search",
-        {
-            "namespace": NS,
-            "top_k": 5,
-            "score_by": [
-                DenseVectorQuery(field="embedding", values=[0.1]),
-                TextQuery(query="rome", fields=["content"]),
-            ],
-        },
-    ),
-    (
-        "search",
-        {
-            "namespace": NS,
-            "top_k": 5,
-            "score_by": [
-                SparseVectorQuery(
-                    field="sparse", sparse_values=SparseValues(indices=[1], values=[0.5])
-                ),
-                QueryStringQuery(query="rome"),
-            ],
-        },
-    ),
     ("search", {"namespace": NS, "top_k": 0, "score_by": [QueryStringQuery(query="r")]}),
     ("search", {"namespace": NS, "top_k": -1, "score_by": [QueryStringQuery(query="r")]}),
     (
         "search",
         {"namespace": NS, "top_k": 10001, "score_by": [QueryStringQuery(query="r")]},
     ),
-    ("search", {"namespace": NS, "top_k": 5, "score_by": [{"type": "bogus"}]}),
+    (
+        "search",
+        {"namespace": NS, "top_k": 5, "score_by": [QueryStringQuery(query="r")], "fusion": "rrf"},
+    ),
+    (
+        "search",
+        {
+            "namespace": NS,
+            "top_k": 5,
+            "score_by": [
+                EmbedQuery(field="body", query="r"),
+                QueryStringQuery(query="r"),
+            ],
+        },
+    ),
     ("search", {"namespace": "", "top_k": 5, "score_by": [QueryStringQuery(query="r")]}),
     ("fetch", {"namespace": NS}),
     ("fetch", {"namespace": NS, "ids": ["a"], "filter": {"x": {"$eq": 1}}}),
@@ -270,7 +258,7 @@ def _snapshot(request: httpx.Request) -> dict[str, Any]:
         "method": request.method,
         "raw_path": request.url.raw_path.decode(),
         "query": dict(request.url.params),
-        "body": orjson.loads(request.content) if request.content else None,
+        "body": json.loads(request.content) if request.content else None,
         "api_version": request.headers[API_VERSION_HEADER],
     }
 
@@ -307,7 +295,7 @@ async def test_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
     assert async_snapshot["raw_path"].startswith(f"/namespaces/{ENCODED_NS}/documents/")
 
 
@@ -327,7 +315,7 @@ async def test_paginated_request_snapshot_parity(
 
     assert len(respx.calls) == 2, "each transport must have issued exactly one request"
     assert async_snapshot == sync_snapshot
-    assert async_snapshot["api_version"] == "2026-07"
+    assert async_snapshot["api_version"] == DATA_PLANE_API_VERSION
     assert async_snapshot["raw_path"] == f"/namespaces/{ENCODED_NS}/documents/list"
     assert [item.id for item in async_items] == [item.id for item in sync_items]
 
@@ -409,3 +397,23 @@ async def test_validation_error_parity(
 
     assert async_type is sync_type
     assert async_message == sync_message
+
+
+def _docstring_section(docstring: str | None, heading: str) -> str:
+    assert docstring is not None, f"missing docstring, cannot compare {heading}"
+    lines = inspect.cleandoc(docstring).splitlines()
+    start = lines.index(f"{heading}:")
+    body: list[str] = []
+    for line in lines[start + 1 :]:
+        if line and not line.startswith(" "):
+            break
+        body.append(line.rstrip())
+    return "\n".join(body).strip()
+
+
+@pytest.mark.parametrize("heading", ["Args", "Returns", "Raises"])
+def test_search_docstring_sections_match(heading: str) -> None:
+    sync_section = _docstring_section(Documents.search.__doc__, heading)
+    async_section = _docstring_section(AsyncDocuments.search.__doc__, heading)
+    assert sync_section
+    assert async_section == sync_section

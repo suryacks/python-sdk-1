@@ -13,11 +13,11 @@ than looping forever. The simulator does not paginate this collection
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 from hypothesis import given, settings
@@ -382,7 +382,7 @@ def test_create_invite(invites: Invites) -> None:
 
     request = route.calls.last.request
     assert request.headers["X-Pinecone-Api-Version"] == ADMIN_API_VERSION
-    assert orjson.loads(request.content) == {
+    assert json.loads(request.content) == {
         "email": "newhire@acme.com",
         "role_bindings": [{"resource_type": "organization", "role": "OrgMember"}],
     }
@@ -399,7 +399,7 @@ def test_create_omits_resource_id_for_organization_scope(invites: Invites) -> No
         role_bindings=[{"resource_type": "organization", "role": "OrgMember"}],
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert "resource_id" not in body["role_bindings"][0]
 
 
@@ -417,7 +417,7 @@ def test_create_sends_project_scoped_resource_id(invites: Invites) -> None:
         ],
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["role_bindings"][1] == {
         "resource_type": "project",
         "role": "ProjectViewer",
@@ -443,7 +443,7 @@ def test_create_accepts_role_binding_input_models(invites: Invites) -> None:
         ],
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert body["role_bindings"] == [
         {"resource_type": "organization", "role": "OrgMember"},
         {"resource_type": "project", "role": "ProjectViewer", "resource_id": PROJECT_ID},
@@ -464,7 +464,7 @@ def test_create_accepts_mixed_models_and_dicts(invites: Invites) -> None:
         ],
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert [b["role"] for b in body["role_bindings"]] == ["OrgMember", "ProjectEditor"]
 
 
@@ -483,7 +483,7 @@ def test_create_preserves_role_binding_order(invites: Invites) -> None:
         ],
     )
 
-    body = orjson.loads(route.calls.last.request.content)
+    body = json.loads(route.calls.last.request.content)
     assert [b["role"] for b in body["role_bindings"]] == [
         "ProjectViewer",
         "OrgMember",
@@ -514,7 +514,7 @@ def test_create_forwards_unvalidated_email_to_server(invites: Invites) -> None:
 
         invites.create(email="not-an-email", role_bindings=[ORG_BINDING])
 
-        assert orjson.loads(route.calls.last.request.content)["email"] == "not-an-email"
+        assert json.loads(route.calls.last.request.content)["email"] == "not-an-email"
 
 
 def test_create_rejects_empty_role_bindings_before_network(invites: Invites) -> None:
@@ -555,41 +555,6 @@ def test_create_names_index_of_entry_missing_a_required_key(
     message = str(exc.value)
     assert "role_bindings[1]" in message
     assert repr(missing_key) in message
-
-
-def test_create_names_index_of_entry_with_unknown_resource_type(invites: Invites) -> None:
-    with respx.mock:
-        route = respx.post(f"{BASE_URL}/admin/invites").mock(
-            return_value=httpx.Response(200, json=_invite())
-        )
-        with pytest.raises(ValidationError) as exc:
-            invites.create(
-                email="newhire@acme.com",
-                role_bindings=[{"resource_type": "workspace", "role": "OrgMember"}],
-            )
-        assert route.call_count == 0
-
-    message = str(exc.value)
-    assert "role_bindings[0]" in message
-    assert "resource_type" in message
-    assert "workspace" in message
-
-
-def test_create_names_index_of_entry_with_unknown_role(invites: Invites) -> None:
-    with respx.mock:
-        route = respx.post(f"{BASE_URL}/admin/invites").mock(
-            return_value=httpx.Response(200, json=_invite())
-        )
-        with pytest.raises(ValidationError) as exc:
-            invites.create(
-                email="newhire@acme.com",
-                role_bindings=[ORG_BINDING, {"resource_type": "organization", "role": "OrgGod"}],
-            )
-        assert route.call_count == 0
-
-    message = str(exc.value)
-    assert "role_bindings[1]" in message
-    assert "OrgGod" in message
 
 
 def test_create_names_index_of_project_entry_missing_resource_id(invites: Invites) -> None:
@@ -965,7 +930,7 @@ def test_email_survives_json_body_encoding_unmodified(
         )
         property_invites.create(email=email, role_bindings=[ORG_BINDING])
 
-        body = orjson.loads(route.calls.last.request.content)
+        body = json.loads(route.calls.last.request.content)
 
     assert body["email"] == email
 

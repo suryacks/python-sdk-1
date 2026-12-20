@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 from pinecone._internal.adapters.admin_adapter import AdminAdapter
 from pinecone._internal.role_bindings import binding_to_payload
-from pinecone._internal.validation import require_non_empty, require_one_of
+from pinecone._internal.validation import require_non_empty
 from pinecone.errors.exceptions import ValidationError
 from pinecone.models.admin.role_binding import (
     PrincipalType,
@@ -26,7 +26,6 @@ logger = logging.getLogger(__name__)
 
 _VALID_PRINCIPAL_TYPES = [p.value for p in PrincipalType]
 _VALID_RESOURCE_TYPES = [r.value for r in ResourceType]
-_VALID_ROLE_NAMES = [r.value for r in RoleName]
 
 
 class RoleBindings:
@@ -35,8 +34,9 @@ class RoleBindings:
     A role binding grants one ``role`` to one principal (a user, service
     account, API key, or pending invite) at one scope, either the organization
     or a single project. Nothing else confers permissions, so this namespace is
-    where a principal's access is read and changed. The other admin namespaces
-    carry no role bindings in their models; :meth:`list` with
+    where a principal's access is read and changed.
+
+    The other admin namespaces carry no role bindings in their models; :meth:`list` with
     ``principal_type`` and ``principal_id`` is how to read a principal's
     access. Reach it as ``admin.role_bindings``; do not construct it directly.
 
@@ -138,11 +138,14 @@ class RoleBindings:
             objects, each carrying the ``id`` that :meth:`delete` needs.
 
         Raises:
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If
+                *principal_type*, *resource_type*, or *role* is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
                 If *principal_id* is given without *principal_type*, or
                 *resource_id* without *resource_type*; or if *principal_type*,
-                *resource_type*, or *role* names a value this SDK release does
-                not know. Raised before any network call.
+                *resource_type*, or *role* is blank. Raised before any network
+                call. A value this SDK does not list is sent as given, and the
+                server decides.
 
         Examples:
             >>> from pinecone import Admin
@@ -189,11 +192,11 @@ class RoleBindings:
             )
 
         if principal_type is not None:
-            require_one_of("principal_type", principal_type, _VALID_PRINCIPAL_TYPES)
+            require_non_empty("principal_type", principal_type)
         if resource_type is not None:
-            require_one_of("resource_type", resource_type, _VALID_RESOURCE_TYPES)
+            require_non_empty("resource_type", resource_type)
         if role is not None:
-            require_one_of("role", role, _VALID_ROLE_NAMES)
+            require_non_empty("role", role)
 
         filters: dict[str, str] = {}
         if principal_type is not None:
@@ -272,27 +275,27 @@ class RoleBindings:
             even though the request omitted it.
 
         Raises:
-            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *principal_id* is not a
-                ``str``.
+            :exc:`~pinecone.errors.exceptions.PineconeTypeError`: If *principal_id*,
+                *principal_type*, *resource_type*, or *role* is not a ``str``.
             :exc:`~pinecone.errors.exceptions.PineconeValueError`:
-                If *principal_id* is empty; if *principal_type*, *resource_type*,
-                or *role* names a value this SDK release does not know; or if
-                *resource_type* is ``"project"`` and *resource_id* is missing.
-                Raised before any network call.
+                If *principal_id* is empty, if *principal_type*, *resource_type*,
+                or *role* is blank, or if *resource_type* is ``"project"`` and
+                *resource_id* is missing. Raised before any network call. A value
+                this SDK does not list is sent as given, and the server decides.
             :exc:`~pinecone.errors.exceptions.NotFoundError`:
                 If the principal or the resource does not exist in the caller's
                 organization, including a user who is not yet a member.
             :exc:`~pinecone.errors.exceptions.ConflictError`:
-                If an identical binding already exists (the grant is already in
-                force, so this is usually safe to treat as success), or the
-                principal is an invite that has already been accepted, in which
-                case bind the role to the resulting user.
+                If an identical binding already exists, or the principal is an
+                invite that has already been accepted. An identical binding means
+                the grant is already in force, so this is usually safe to treat as
+                success. For an accepted invite, bind the role to the resulting user.
             :exc:`~pinecone.errors.exceptions.ForbiddenError`:
                 If the caller may not create bindings at that scope, would be
                 granting a permission it does not itself hold, or the
                 organization's plan does not include the role.
             :exc:`~pinecone.errors.exceptions.ApiError`:
-                With status 400 if the role cannot be bound at that scope or to
+                With ``status_code`` 400 if the role cannot be bound at that scope or to
                 that principal type.
 
         Examples:
@@ -327,20 +330,22 @@ class RoleBindings:
             ... )
 
         .. note::
-            The server decides whether a grant is allowed. A project-scoped
-            binding must name a project role, an ``api_key`` principal accepts
-            only the roles a key can hold (see
-            :class:`~pinecone.models.admin.api_key.APIKeyRole`), some roles
-            depend on the organization's plan, and the caller cannot grant a
-            permission it does not itself hold. Each rejection names the role
-            and the scope, and a plan rejection names the plan, so read the
-            message rather than checking the rules in advance.
+            The server decides whether a grant is allowed:
+
+            - A project-scoped binding must name a project role.
+            - An ``api_key`` principal accepts only the roles a key can hold (see
+              :class:`~pinecone.models.admin.api_key.APIKeyRole`).
+            - Some roles depend on the organization's plan.
+            - The caller cannot grant a permission it does not itself hold.
+
+            Each rejection names the role and the scope, and a plan rejection names
+            the plan. Read the message rather than checking the rules in advance.
 
         .. seealso::
            - :meth:`delete`: the second half of a role change, which must run
              after this call rather than before it.
         """
-        require_one_of("principal_type", principal_type, _VALID_PRINCIPAL_TYPES)
+        require_non_empty("principal_type", principal_type)
         require_non_empty("principal_id", principal_id)
 
         scope = RoleBindingInput(resource_type=resource_type, role=role, resource_id=resource_id)
@@ -423,11 +428,11 @@ class RoleBindings:
                 repeat of a successful delete.
             :exc:`~pinecone.errors.exceptions.ConflictError`:
                 If deleting the binding would leave the organization without an
-                owner, remove a user's last organization role while they hold
-                other bindings, or remove a pending invite's last organization
-                role; or if the organization's users are managed by an identity
-                provider. Grant the replacement binding first, or make the change
-                in the identity provider.
+                owner, or remove a user's last organization role while they hold
+                other bindings. Also raised if it would remove a pending invite's
+                last organization role, or if the organization's users are managed
+                by an identity provider. Grant the replacement binding first, or
+                make the change in the identity provider.
 
         Examples:
             >>> from pinecone import Admin

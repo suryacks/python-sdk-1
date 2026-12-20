@@ -11,11 +11,11 @@ do not depend on how the SDK picks its split points.
 from __future__ import annotations
 
 import inspect
+import json
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import httpx
-import orjson
 import pytest
 import respx
 
@@ -24,6 +24,7 @@ from pinecone.async_client.async_index import AsyncIndex
 from pinecone.async_client.documents import AsyncDocuments
 from pinecone.client.documents import Documents
 from pinecone.index import Index
+from tests.unit.json_reference import reference_dumps
 
 HOST = "documents-cap-idx.svc.us-east-1-aws.pinecone.io"
 NS = "articles-en"
@@ -68,19 +69,58 @@ class _CappedServer:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.request_sizes.append(len(request.content))
         if len(request.content) > CAP_BYTES:
-            self.rejected.append([d["_id"] for d in orjson.loads(request.content)["documents"]])
+            self.rejected.append([d["_id"] for d in json.loads(request.content)["documents"]])
             return httpx.Response(
                 413, json={"error": {"code": "PAYLOAD_TOO_LARGE", "message": "Payload Too Large"}}
             )
-        docs = orjson.loads(request.content)["documents"]
+        docs = json.loads(request.content)["documents"]
         self.received.extend(d["_id"] for d in docs)
         return httpx.Response(202, json={"upserted_count": len(docs)})
+
+
+DERIVED_BYTES_PER_DOC = 3072 * 4
+DERIVED_SIZE_MESSAGE = (
+    "Total upsert request size exceeds the maximum limit of 2 megabytes. The size includes "
+    "the vectors this index derives from embedded text. Split the documents across smaller "
+    "requests."
+)
+
+
+class _EmbeddingServer:
+    """Mimics an index that embeds text: the cap counts each document's
+    derived vector, and a request over it gets 400 INVALID_ARGUMENT, not 413."""
+
+    def __init__(self) -> None:
+        self.received: list[str] = []
+        self.rejected: list[list[str]] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        docs = json.loads(request.content)["documents"]
+        if len(request.content) + len(docs) * DERIVED_BYTES_PER_DOC > CAP_BYTES:
+            self.rejected.append([d["_id"] for d in docs])
+            return httpx.Response(
+                400, json={"error": {"code": "INVALID_ARGUMENT", "message": DERIVED_SIZE_MESSAGE}}
+            )
+        self.received.extend(d["_id"] for d in docs)
+        return httpx.Response(202, json={"upserted_count": len(docs)})
+
+
+def _text_docs(n: int) -> list[dict[str, Any]]:
+    return [
+        {"_id": f"a-{i}", "chunk_text": "Keepers log the weather.", "blob": "x" * 30_000}
+        for i in range(n)
+    ]
+
+
+def test_fixture_text_documents_exceed_the_cap_only_with_derived_vectors() -> None:
+    body = len(reference_dumps({"documents": _text_docs(50)}))
+    assert body <= CAP_BYTES < body + 50 * DERIVED_BYTES_PER_DOC
 
 
 def test_fixture_documents_really_exceed_the_cap() -> None:
     """Guards the premise: if the fixture shrank, every test below would pass
     without exercising a split."""
-    assert len(orjson.dumps({"documents": _docs(1000)})) > 5 * CAP_BYTES
+    assert len(reference_dumps({"documents": _docs(1000)})) > 5 * CAP_BYTES
 
 
 class TestSyncPayloadCap:
@@ -148,6 +188,65 @@ class TestSyncPayloadCap:
         assert result.failed_item_count == 8
         assert [e.batch_index for e in result.errors] == [0]
 
+    @respx.mock
+    def test_derived_size_400_is_split_until_every_document_lands(self, index: Index) -> None:
+        server = _EmbeddingServer()
+        respx.post(UPSERT_URL).mock(side_effect=server)
+
+        result = index.documents.batch_upsert(
+            namespace=NS, documents=_text_docs(50), batch_size=50, show_progress=False
+        )
+
+        assert server.rejected, "the fixture batch was never over the cap"
+        assert result.failed_item_count == 0
+        assert result.errors == []
+        assert sorted(server.received) == sorted(f"a-{i}" for i in range(50))
+
+    @respx.mock
+    def test_single_document_over_the_derived_cap_fails_without_resending(
+        self, index: Index
+    ) -> None:
+        server = _EmbeddingServer()
+        respx.post(UPSERT_URL).mock(side_effect=server)
+        docs = _text_docs(4)
+        docs[1] = {"_id": "huge", "chunk_text": "x", "blob": "x" * (CAP_BYTES - 5_000)}
+
+        result = index.documents.batch_upsert(
+            namespace=NS, documents=docs, batch_size=4, show_progress=False
+        )
+
+        assert [d["_id"] for d in result.failed_items] == ["huge"]
+        assert [e.retryable for e in result.errors] == [False]
+        assert DERIVED_SIZE_MESSAGE in result.errors[0].error_message
+        assert sum(r == ["huge"] for r in server.rejected) == 1
+        assert sorted(server.received) == ["a-0", "a-2", "a-3"]
+
+    @respx.mock
+    def test_other_400_mentioning_size_is_not_split(self, index: Index) -> None:
+        calls = {"n": 0}
+
+        def bad_request(request: httpx.Request) -> httpx.Response:
+            calls["n"] += 1
+            return httpx.Response(
+                400,
+                json={
+                    "error": {
+                        "code": "INVALID_ARGUMENT",
+                        "message": "Metadata size is 50000 bytes, which exceeds the limit "
+                        "of 40960 bytes per document",
+                    }
+                },
+            )
+
+        respx.post(UPSERT_URL).mock(side_effect=bad_request)
+
+        result = index.documents.batch_upsert(
+            namespace=NS, documents=_docs(8), batch_size=8, show_progress=False
+        )
+
+        assert calls["n"] == 1
+        assert result.failed_item_count == 8
+
 
 class TestAsyncPayloadCap:
     @respx.mock
@@ -212,6 +311,41 @@ class TestAsyncPayloadCap:
 
         assert calls["n"] == 1
         assert result.failed_item_count == 8
+
+    @respx.mock
+    async def test_derived_size_400_is_split_until_every_document_lands(
+        self, async_index: AsyncIndex
+    ) -> None:
+        server = _EmbeddingServer()
+        respx.post(UPSERT_URL).mock(side_effect=server)
+
+        result = await async_index.documents.batch_upsert(
+            namespace=NS, documents=_text_docs(50), batch_size=50, show_progress=False
+        )
+
+        assert server.rejected, "the fixture batch was never over the cap"
+        assert result.failed_item_count == 0
+        assert result.errors == []
+        assert sorted(server.received) == sorted(f"a-{i}" for i in range(50))
+
+    @respx.mock
+    async def test_single_document_over_the_derived_cap_fails_without_resending(
+        self, async_index: AsyncIndex
+    ) -> None:
+        server = _EmbeddingServer()
+        respx.post(UPSERT_URL).mock(side_effect=server)
+        docs = _text_docs(4)
+        docs[1] = {"_id": "huge", "chunk_text": "x", "blob": "x" * (CAP_BYTES - 5_000)}
+
+        result = await async_index.documents.batch_upsert(
+            namespace=NS, documents=docs, batch_size=4, show_progress=False
+        )
+
+        assert [d["_id"] for d in result.failed_items] == ["huge"]
+        assert [e.retryable for e in result.errors] == [False]
+        assert DERIVED_SIZE_MESSAGE in result.errors[0].error_message
+        assert sum(r == ["huge"] for r in server.rejected) == 1
+        assert sorted(server.received) == ["a-0", "a-2", "a-3"]
 
 
 @pytest.mark.parametrize("cls", [Documents, AsyncDocuments])

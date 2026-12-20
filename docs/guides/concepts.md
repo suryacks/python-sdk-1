@@ -1,4 +1,4 @@
-# How Pinecone Works
+# How Pinecone works
 
 A vector database stores numerical representations of data, called vectors or embeddings,
 and retrieves the entries most similar to a query vector. Unlike a relational database
@@ -69,8 +69,9 @@ pc.indexes.create(name="movie-recommendations", schema=schema)
 :::{note}
 `dimension=`, `metric=`, `vector_type=`, and `spec=` on `pc.indexes.create()` are
 deprecated sugar retained for callers written against 9.x. They translate into a
-single-field `schema=` and a `deployment=`, and cannot be combined with them. New code
-should declare `schema=` directly. See the
+single-field `schema=` and a `deployment=`, and cannot be combined with them.
+
+New code should declare `schema=` directly. See the
 [v10 migration guide](../migration/v10-migration.md).
 :::
 
@@ -180,23 +181,36 @@ with pc.index(name="support-articles") as index:
         print(match.id)
 ```
 
-`score_by` is what makes a document search a *search*: each clause names one scoring
-method (a dense vector, a sparse vector, a BM25 text query, a Lucene query string, or
-query text Pinecone embeds with a field's model), and a search may combine several
-`text` and `query_string` clauses. Any other clause has to stand alone. See
+`score_by` is what makes a document search a *search*. Each clause names one scoring
+method:
+
+- a dense vector
+- a sparse vector
+- a BM25 text query
+- a Lucene query string
+- query text Pinecone embeds with a field's model
+
+A search may combine several `text` and `query_string` clauses. A vector, `embed` or
+`sparse_embed` clause combines with others only through `fusion=`, as
+{doc}`the search guide </how-to/documents/search>`
+shows. See
 {doc}`the Index reference </reference/sync-index>` for every document operation.
 
 ### Integrated embedding
 
 Document indexes support fields with integrated embedding. A `string` field can carry
-`embed` (a hosted dense model) and `sparse_embed` (a hosted sparse model). Pinecone embeds the field's text when you upsert or update a document,
-and embeds the query text with the same model when you search the field with an
-`EmbedQuery` or `SparseEmbedQuery`. Every key of either config is optional: `{}` takes
-the default model, and describe reports the resolved model, dimension, metric, and
-parameters. An index has one dense slot and one sparse slot, so at most one field
-carries `embed` (and then no `dense_vector` field), and at most one carries
-`sparse_embed` (and then no `sparse_vector` field). The configuration is fixed at
-creation.
+`embed` (a hosted dense model) and `sparse_embed` (a hosted sparse model).
+
+Pinecone embeds the field's text when you upsert or update a document. It embeds the query text
+with the same model when you search the field with an `EmbedQuery` or
+`SparseEmbedQuery`.
+
+Every key of either config is optional: `{}` takes the default model, and describe
+reports the resolved model, dimension, metric, and parameters.
+
+An index has one dense slot and one sparse slot, so at most one field carries `embed`
+(and then no `dense_vector` field), and at most one carries `sparse_embed` (and then no
+`sparse_vector` field). The configuration is fixed at creation.
 
 ```python
 from pinecone import EmbedQuery, Pinecone, SchemaBuilder
@@ -226,8 +240,9 @@ with pc.index(name="support-articles") as index:
         print(hits.usage.embed_total_tokens)  # None until the server reports it
 ```
 
-- **An `embed` or `sparse_embed` clause stands alone** in `score_by`; the SDK rejects
-  one combined with any other clause before the request goes out.
+- **An `embed` or `sparse_embed` clause needs `fusion=` to combine with another
+  clause**. Without it, an `EmbedQuery` or `SparseEmbedQuery` raises
+  `PineconeValueError` before sending; a dict clause is sent, and the server rejects it.
 - **Every document carries the text of an `embed` field**, as a string. A field with
   only `sparse_embed` may be left out. An index that embeds a field takes at most 96
   documents per upsert or update request; `index.documents.batch_upsert`'s default
@@ -235,13 +250,15 @@ with pc.index(name="support-articles") as index:
 - **`store_text`** decides whether the text is kept. It defaults to true, and stored
   text is always full-text searchable: describe reports `full_text_search` with default
   settings even when you declared only `embed`.
-- **`store_text=False`** embeds the text and keeps it nowhere. The field then needs
-  `embed` or `sparse_embed` and cannot take `full_text_search`, it can be searched only
-  with an embed clause, and a fetch or search whose `include_fields` names it fails with
-  a `400`; `["*"]` leaves it out. Turning off text storage can save space when the field
-  is only used for similarity search, or keep sensitive text out of Pinecone. If you're
-  not sure whether you'll need full-text search, keep text storage on, for more search
-  flexibility later. Like the rest of the schema, it cannot be changed after creation.
+- **`store_text=False`** embeds the text and keeps it nowhere. The field then:
+  - needs `embed` or `sparse_embed` and cannot take `full_text_search`
+  - can be searched only with an embed clause
+  - makes a fetch or search fail with a `400` when its `include_fields` names the
+    field; `["*"]` leaves it out
+- **Turning off text storage** can save space when the field is only used for
+  similarity search, or keep sensitive text out of Pinecone. If you're not sure whether
+  you'll need full-text search, keep text storage on, for more search flexibility later.
+  Like the rest of the schema, it cannot be changed after creation.
 
 ### Vectors
 
@@ -298,6 +315,7 @@ A legacy integrated index, created with `pc.indexes.create_for_model()`, embeds 
 you and requires the legacy Records API. The `field_map`
 names the record field to embed, and the same model embeds your queries at read time. In
 the returned index that field shows up in the schema as a `semantic_text` field.
+
 `create_for_model` is the only way to get one, since `semantic_text` cannot be declared in
 a `schema=` you pass to `create()`. For new work, create a document index with a
 `string` field that uses integrated embedding (`embed` or `sparse_embed`) instead (see
@@ -402,7 +420,7 @@ returns as soon as the delete is accepted; a positive `timeout` raises
 `AsyncPinecone` carries the same sub-clients with the same names. The methods that walk
 every page for you, such as `indexes.list()`, return an async iterator you use with
 `async for` instead of a coroutine; single-page methods such as `backups.list()` are
-awaited. See [Sync vs Async Clients](sync-vs-async.md).
+awaited. See [Sync vs async clients](sync-vs-async.md).
 
 
 ## Collections and backups
@@ -440,7 +458,7 @@ See [Collections](../how-to/collections.md) and
 ## Where to go next
 
 - [Quickstart](../getting-started/quickstart.md): create an index and search it end to end.
-- [Sync vs Async Clients](sync-vs-async.md): which client pair to reach for.
+- [Sync vs async clients](sync-vs-async.md): which client pair to reach for.
 - [Error handling](error-handling.md): the exception hierarchy every method shares.
 - [Pagination](pagination.md): how the list-shaped methods page.
 - [v10 migration guide](../migration/v10-migration.md): the field-by-field mapping from 9.x.

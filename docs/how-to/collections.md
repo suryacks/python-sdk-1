@@ -6,13 +6,14 @@ types, and they are not interchangeable:
 
 | | Snapshot mechanism | Taken with | Restored with |
 |---|---|---|---|
-| Pod-based index | Collection | `pc.collections.create()` | a new index created from it, on API versions before `2026-07` only; see [below](#create-an-index-from-a-collection) |
+| Pod-based index | Collection | `pc.collections.create()` | a new index created from it, with a 9.x release of this SDK (`pinecone<10`) only; see [below](#create-an-index-from-a-collection) |
 | Managed (serverless) or BYOC index | Backup | `pc.backups.create()` | `pc.create_index_from_backup()` |
 
 For backups, see [backups and restore](indexes/backups-and-restore.md).
 
 ```{important}
-API version `2026-07`, the version this SDK targets, does not create pod-based indexes, so
+API version `2026-10`, the version this SDK targets, does not create pod-based
+indexes (no version since `2026-07` does), so
 there is no source for `pc.collections.create()` to copy. `list()`, `describe()`, and
 `delete()` still work on collections that already exist, on both `Pinecone` and
 `AsyncPinecone`. See [pod-based indexes](indexes/pod.md), and {ref}`pod-collections` in the
@@ -89,8 +90,12 @@ This SDK cannot make that request on any API version. It raises
 {exc}`~pinecone.errors.exceptions.PineconeTypeError` before sending, whether
 `source_collection` is passed to {meth}`~pinecone.client.indexes.Indexes.create` directly or
 set on a {class}`~pinecone.models.indexes.specs.PodSpec` passed to the deprecated `spec=`
-argument, and an `X-Pinecone-Api-Version` pin does not change that. To restore a collection,
-use a client that targets an earlier API version, or call the REST API with an earlier
-version header. Backups of serverless and BYOC indexes restore with
+argument, and an `X-Pinecone-Api-Version` pin does not change that.
+
+To restore a collection, use a 9.x release of this SDK (`pinecone<10`), the last line that
+sends an API version that creates an index from a collection (see
+[API versions by SDK release](../reference/api-versions.md)), and pass
+`spec=PodSpec(..., source_collection=...)`. Or call the REST API with an API version header
+before `2026-07`. Backups of serverless and BYOC indexes restore with
 {meth}`~pinecone.Pinecone.create_index_from_backup`; see
 [backups and restore](indexes/backups-and-restore.md).
